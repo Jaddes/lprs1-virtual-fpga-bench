@@ -1,0 +1,30 @@
+# Dependencies & environments
+node_modules/
+.venv/
+venv/
+
+# Build output
+dist/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# GHDL / simulation work files
+*.cf
+*.o
+*.vcd
+*.ghw
+work-obj*.cf
+lprs1_generated_tb.vhd
+
+# Logs & local state
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.env
+.env.*
+.claude/
+.playwright-mcp/
