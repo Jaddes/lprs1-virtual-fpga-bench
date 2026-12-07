@@ -10,6 +10,7 @@ const DESCRIPTIONS: Record<string, [string, string]> = {
   counter: ["Brojač na LED", "8-bitni brojač; UP dozvoljava brojanje, RESET briše."],
   seg7_hex: ["7-segmentni heks prikaz", "Multipleks 4 displeja: prekidači i broj pritisaka tastera UP."],
   traffic_fsm: ["FSM semafor", "Murov automat; CENTER menja stanje, SW0 uključuje treptanje."],
+  blink_divider: ["Brojač 2 Hz (pravi delitelj)", "Delitelj 12 MHz → 2 Hz bez skraćivanja; u brzom engine-u radi u realnom vremenu."],
 };
 
 const grouped = new Map<string, ProjectFile[]>();

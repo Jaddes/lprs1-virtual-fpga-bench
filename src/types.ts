@@ -18,6 +18,8 @@ export type BoardState = {
   raw: Record<string, string>;
   cycle: number;
   timeNs: number;
+  /** Duty cycle 0..1 per element over the last frame (fast engine only; used as brightness). */
+  levels?: { leds: number[]; segments: number[][]; matrix: number[][]; traffic: number[] };
 };
 
 export type WaveSignalDef = {
@@ -27,6 +29,8 @@ export type WaveSignalDef = {
   kind: string;
   group: "port" | "internal" | "fsm";
   enum?: string[];
+  /** fast engine: integer signal stored as two's complement */
+  signedInt?: boolean;
 };
 
 export type Diagnostic = {
@@ -67,6 +71,20 @@ export type ServerMessage = {
   pinMap?: PinRow[];
   entities?: string[];
   toolchain?: { ghdl: string; version: string };
+  fast?: FastPayload;
 };
+
+/** Fast engine model produced by server/fastsim.py (GHDL synthesis -> JavaScript). */
+export type FastPayload = {
+  code: string;
+  waveSignals: WaveSignalDef[];
+  info: { fastPath: boolean; outDriven: number; clock: string | null; registers: number; combNodes: number; combLoops?: number };
+  periodNs: number;
+  inEndpoints: string[];
+  outEndpoints: string[];
+  tbInputs: Array<string | null>;
+};
+
+export type Engine = "fast" | "ghdl";
 
 export type LogLine = { id: number; text: string; level: "info" | "error" | "warning" | "sim" };

@@ -80,8 +80,12 @@ export function valueAt(track: Track, t: number): string | null {
 
 export type Radix = "bin" | "hex" | "udec" | "sdec";
 
+/** Value used by the fast engine for spans where a signal changed too often to record each change. */
+export const BUSY = "~";
+
 export function formatValue(track: Track, raw: string | null, radix: Radix): string {
   if (raw === null) return "—";
+  if (raw === BUSY) return "≈ česte promene";
   const { def } = track;
   if (def.enum) {
     const index = Number(raw);
@@ -122,4 +126,46 @@ export function formatTime(fs: number, digits = 3): string {
 
 export function formatNs(fs: number): string {
   return `${(fs / 1e6).toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} ns`;
+}
+
+/** VCD text of everything in the store (used by the fast engine, whose data lives in the browser). */
+export function toVcd(store: WaveStore, top: string): string {
+  const ids = store.order.filter((id) => store.tracks.get(id)?.times.length);
+  const code = (index: number) => {
+    let out = "";
+    let n = index;
+    do { out += String.fromCharCode(33 + (n % 94)); n = Math.floor(n / 94); } while (n > 0);
+    return out;
+  };
+  const lines = ["$date " + new Date().toISOString() + " $end", "$version LPRS1 Virtual FPGA Bench (fast engine) $end", "$timescale 1 fs $end", `$scope module ${top || "top"} $end`];
+  const codes = new Map<string, string>();
+  ids.forEach((id, index) => {
+    const def = store.tracks.get(id)!.def;
+    const width = def.enum ? Math.max(1, Math.ceil(Math.log2(Math.max(2, def.enum.length)))) : def.kind === "integer" ? Math.max(def.width, 1) : def.width;
+    codes.set(id, code(index));
+    lines.push(`$var wire ${width} ${code(index)} ${def.name.replace(/\s+/g, "_")} $end`);
+  });
+  lines.push("$upscope $end", "$enddefinitions $end");
+  const events: Array<[number, string, string]> = [];
+  for (const id of ids) {
+    const track = store.tracks.get(id)!;
+    const width = track.def.width;
+    for (let i = 0; i < track.times.length; i++) {
+      const raw = track.values[i];
+      let value: string;
+      if (raw === BUSY) value = width <= 1 && !track.def.enum ? "x" : "bx";
+      else if (track.def.enum || track.def.kind === "integer") {
+        const n = BigInt.asUintN(Math.max(1, width), BigInt(raw));
+        value = `b${n.toString(2)}`;
+      } else value = width <= 1 ? raw : `b${raw}`;
+      events.push([track.times[i], value, codes.get(id)!]);
+    }
+  }
+  events.sort((a, b) => a[0] - b[0]);
+  let last = -1;
+  for (const [t, value, c] of events) {
+    if (t !== last) { lines.push(`#${Math.round(t)}`); last = t; }
+    lines.push(value.startsWith("b") ? `${value} ${c}` : `${value}${c}`);
+  }
+  return lines.join("\n") + "\n";
 }

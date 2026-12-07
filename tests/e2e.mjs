@@ -14,6 +14,12 @@ const channel = process.env.BENCH_BROWSER ?? "msedge";
 const browser = await chromium.launch({ channel });
 const problems = [];
 const results = [];
+// Blob downloads leave a pending internal Playwright promise that rejects when the context closes.
+process.on("unhandledRejection", (error) => {
+  if (/Target page, context or browser has been closed/.test(String(error?.message))) return;
+  console.error(error);
+  process.exitCode = 1;
+});
 
 async function check(name, fn) {
   try {
@@ -171,6 +177,58 @@ await check("FSM states appear by name in the analyzer", async () => {
   row = page.locator(".label-row.fsm", { hasText: "s_state" });
   assert.match(await row.locator(".sig-name").textContent(), /^FSMs_state$/);
   assert.equal(await row.locator(".sig-value").textContent(), "RED_YELLOW", "one CENTER tap = one state step");
+});
+
+const ledValue = async (target) => {
+  let value = 0;
+  for (let bit = 0; bit < 8; bit++) if (await ledOn(target, bit)) value |= 1 << bit;
+  return value;
+};
+
+await check("fast engine runs a real 12 MHz / 2 Hz divider in real time", async () => {
+  await page.getByRole("tab", { name: /Project/ }).click();
+  await page.getByRole("button", { name: /Brojač 2 Hz/ }).click();
+  await compile(page);
+  assert.match(await page.locator(".status-pill").textContent(), /Brzi engine/);
+  assert.equal(await page.getByLabel("Brzina simulacije").inputValue(), "1");
+  const c0 = await cycle(page);
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const t0 = Date.now();
+  await page.waitForTimeout(2600);
+  const shownSpeed = await page.locator(".counters span", { hasText: "Realno vreme" }).locator("b").textContent();
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  const elapsed = (Date.now() - t0) / 1000;
+  await page.waitForTimeout(300);
+  const c1 = await cycle(page);
+  const ratio = (c1 - c0) / (12e6 * elapsed);
+  assert.ok(ratio > 0.8 && ratio < 1.1, `odnos prema realnom vremenu ${ratio.toFixed(2)}`);
+  assert.match(shownSpeed, /^(9\d|10\d)%$/, shownSpeed);
+  const expected = Math.floor((c1 - 2) / 6_000_000) & 0xff;
+  const value = await ledValue(page);
+  assert.ok(value >= 4 && Math.abs(value - expected) <= 1, `LED ${value}, očekivano ~${expected} posle ${c1} taktova`);
+});
+
+await check("fast engine exports VCD and a replay testbench", async () => {
+  const [vcd] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "VCD", exact: true }).click()]);
+  const vcdText = await (await import("node:fs/promises")).readFile(await vcd.path(), "utf8");
+  assert.match(vcdText, /\$enddefinitions \$end/);
+  assert.match(vcdText, /\$var wire 8 \S+ o_led \$end/);
+  const [tb] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Testbench", exact: true }).click()]);
+  const tbText = await (await import("node:fs/promises")).readFile(await tb.path(), "utf8");
+  assert.match(tbText, /entity lprs1_generated_tb/);
+  assert.match(tbText, /LPRS_STEPS/);
+});
+
+await check("engine switch: the GHDL engine still runs the same design", async () => {
+  await page.getByRole("tab", { name: /Project/ }).click();
+  await page.locator("input[name=engine]").nth(1).check();
+  await page.waitForFunction(() => !/Brzi engine/.test(document.querySelector(".status-pill")?.textContent ?? ""));
+  await page.waitForFunction(() => document.querySelector(".counters b")?.textContent === "3");
+  await page.getByRole("button", { name: "Jedan takt" }).click();
+  await page.waitForFunction(() => document.querySelector(".counters b")?.textContent === "4");
+  await page.locator("input[name=engine]").nth(0).check();
+  await page.waitForFunction(() => /Brzi engine/.test(document.querySelector(".status-pill")?.textContent ?? ""));
+  await page.waitForFunction(() => document.querySelector(".counters b")?.textContent === "3");
 });
 
 await context.close();

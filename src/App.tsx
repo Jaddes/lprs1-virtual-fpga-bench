@@ -10,6 +10,7 @@ import { ConsolePanel, PinMapPanel, ProjectPanel } from "./panels/Panels";
 import { useSimulator } from "./useSimulator";
 import { EXAMPLES, detectProject, type Example } from "./examples";
 import { formatTime } from "./wave/store";
+import { SPEEDS } from "./fast/protocol";
 import type { ButtonName, Diagnostic, ProjectFile } from "./types";
 
 type Mode = "balanced" | "board" | "wave" | "code";
@@ -230,7 +231,7 @@ export function App() {
         <div className={`status-pill ${sim.status}`} role="status">
           <i />
           <span>{statusLabel}</span>
-          <em>{sim.connected ? sim.toolchain.replace(/\s*\(.*$/, "") || "GHDL" : "pokreće se…"}</em>
+          <em>{sim.engine === "fast" ? "Brzi engine" : sim.connected ? sim.toolchain.replace(/\s*\(.*$/, "") || "GHDL" : "pokreće se…"}</em>
         </div>
 
         <div className="transport" role="toolbar" aria-label="Kontrola simulacije">
@@ -247,10 +248,22 @@ export function App() {
           <button className="icon-btn lg" onClick={() => sim.step(100)} disabled={!sim.compiled || sim.running} title="100 taktova" aria-label="100 taktova"><FastForward weight="fill" /></button>
           <button className="icon-btn lg" onClick={sim.reset} disabled={!sim.compiled} title="Reset taster 2 takta" aria-label="Reset"><ArrowClockwise /></button>
           <button className="icon-btn lg" onClick={sim.stop} disabled={!sim.compiled} title="Stop: vrati simulaciju na t = 0" aria-label="Stop"><Stop weight="fill" /></button>
+          {sim.engine === "fast" && (
+            <select className="speed-select" value={sim.speedRatio} onChange={(e) => sim.setSpeedRatio(Number(e.target.value))} aria-label="Brzina simulacije" title="Brzina u odnosu na stvarni 12 MHz takt ploče">
+              {SPEEDS.map((s) => <option key={s.ratio} value={s.ratio}>{s.label}</option>)}
+            </select>
+          )}
           <div className="counters" aria-live="off">
-            <span><small>Takt</small><b>{sim.board.cycle.toLocaleString("en-US")}</b></span>
-            <span><small>Vreme</small><b>{formatTime(Math.round(sim.board.timeNs * 1e6), 3)}</b></span>
-            {sim.running && <span><small>Brzina</small><b>{Math.round(sim.speed.cyclesPerSecond).toLocaleString("en-US")}/s</b></span>}
+            <span><small>Takt</small><b>{sim.clock.cycle.toLocaleString("en-US")}</b></span>
+            <span><small>Vreme</small><b>{formatTime(Math.round(sim.clock.timeNs * 1e6), 3)}</b></span>
+            {sim.running && (
+              <span title={`${Math.round(sim.speed.cyclesPerSecond).toLocaleString("en-US")} taktova u sekundi${sim.engine === "fast" ? " (procenat stvarnog 12 MHz takta)" : ""}`}>
+                <small>{sim.engine === "fast" ? "Realno vreme" : "Brzina"}</small>
+                <b className={sim.engine === "fast" && sim.speedRatio === 1 && sim.speed.realTime < 0.95 ? "warn" : ""}>
+                  {sim.engine === "fast" ? `${Math.round(sim.speed.realTime * 100)}%` : `${Math.round(sim.speed.cyclesPerSecond).toLocaleString("en-US")}/s`}
+                </b>
+              </span>
+            )}
           </div>
         </div>
 
@@ -336,7 +349,8 @@ export function App() {
                       setTab("source");
                     }}
                     top={top} setTop={setTop} entities={sim.entities} clockNs={clockNs} setClockNs={setClockNs}
-                    cyclesPerTick={sim.cyclesPerTick} setCyclesPerTick={sim.setCyclesPerTick} />
+                    cyclesPerTick={sim.cyclesPerTick} setCyclesPerTick={sim.setCyclesPerTick}
+                    engine={sim.engine} enginePref={sim.enginePref} setEngine={sim.setEngine} fastInfo={sim.fastModel?.info ?? null} compiled={sim.compiled} />
                 )}
                 {tab === "pins" && <PinMapPanel pinMap={sim.pinMap} board={sim.board} inputs={sim.inputs} compiled={sim.compiled} />}
               </aside>
@@ -348,7 +362,7 @@ export function App() {
           <>
             <div className="splitter h" role="separator" aria-orientation="horizontal" aria-label="Visina logic analyzera" tabIndex={0}
               onPointerDown={startDrag("bottom")} onKeyDown={keyResize("bottom")} onDoubleClick={() => setSizes((s) => ({ ...s, [mode]: DEFAULT_SIZES[mode] }))} />
-            <LogicAnalyzer store={sim.waves} sessionId={sim.sessionId} running={sim.running} />
+            <LogicAnalyzer store={sim.waves} sessionId={sim.sessionId} running={sim.running} engine={sim.engine} fastInputLog={sim.fastInputLog} top={sim.compiledTop} />
           </>
         )}
       </div>

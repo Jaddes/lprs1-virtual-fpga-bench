@@ -51,7 +51,12 @@ function loadView(): View {
   return DEFAULT_VIEW;
 }
 
-const Digit = memo(function Digit({ x, segments, index }: { x: number; segments: boolean[]; index: number }) {
+/** Opacity of a lit element from its duty cycle (fast engine); full brightness when unknown. */
+function glow(level: number | undefined): number {
+  return level === undefined ? 1 : 0.3 + 0.7 * Math.min(1, Math.max(0, level));
+}
+
+const Digit = memo(function Digit({ x, segments, index, levels }: { x: number; segments: boolean[]; index: number; levels?: number[] }) {
   const lit = segments.some(Boolean);
   return (
     <g transform={`translate(${x} ${DIGITS.y})`} aria-label={`Displej ${index}: ${segments.map((s) => (s ? 1 : 0)).join("")}`} role="img">
@@ -59,9 +64,9 @@ const Digit = memo(function Digit({ x, segments, index }: { x: number; segments:
       <rect x="4" y="4" width={DIGITS.w - 8} height={DIGITS.h - 8} rx="1.5" fill="#3d403e" />
       <g transform="translate(9 3) scale(0.95 0.76)">
         {SEGMENTS.map((d, i) => (
-          <path key={i} d={d} fill={segments[i] ? "#ff4b25" : "#8f948d"} opacity={segments[i] ? 1 : 0.42} filter={segments[i] ? "url(#segGlow)" : undefined} />
+          <path key={i} d={d} fill={segments[i] ? "#ff4b25" : "#8f948d"} opacity={segments[i] ? glow(levels?.[i]) : 0.42} filter={segments[i] ? "url(#segGlow)" : undefined} />
         ))}
-        <circle cx="54" cy="93" r="3.6" fill={segments[7] ? "#ff4b25" : "#8f948d"} opacity={segments[7] ? 1 : 0.42} filter={segments[7] ? "url(#segGlow)" : undefined} />
+        <circle cx="54" cy="93" r="3.6" fill={segments[7] ? "#ff4b25" : "#8f948d"} opacity={segments[7] ? glow(levels?.[7]) : 0.42} filter={segments[7] ? "url(#segGlow)" : undefined} />
       </g>
       {lit && <rect width={DIGITS.w} height={DIGITS.h} fill="#ff4b25" opacity="0.06" />}
     </g>
@@ -95,7 +100,7 @@ function Traces() {
   );
 }
 
-function Max1000({ leds }: { leds: boolean[] }) {
+function Max1000({ leds, levels }: { leds: boolean[]; levels?: number[] }) {
   const { x, y, w, h } = MODULE;
   return (
     <g aria-label="MAX1000 modul" role="img">
@@ -136,7 +141,7 @@ function Max1000({ leds }: { leds: boolean[] }) {
         const cy = y + h - 22;
         return (
           <g key={bit} aria-label={`LED${bit} ${on ? "uključena" : "isključena"}`} role="img">
-            <rect x={cx - 4} y={cy - 3} width="8" height="6" rx="1" fill={on ? "#ff5a3c" : "#e9e2cf"} stroke="#9a947f" strokeWidth="0.6" filter={on ? "url(#ledGlow)" : undefined} />
+            <rect x={cx - 4} y={cy - 3} width="8" height="6" rx="1" fill={on ? "#ff5a3c" : "#e9e2cf"} stroke="#9a947f" strokeWidth="0.6" filter={on ? "url(#ledGlow)" : undefined} opacity={on ? glow(levels?.[bit]) : 1} />
             <text x={cx} y={cy + 13} className="silk tiny" textAnchor="middle">{bit}</text>
           </g>
         );
@@ -193,7 +198,7 @@ function PushButton({ name, label, x, y, pressed, onPress, hint }: { name: Butto
   );
 }
 
-export function Board({ board, inputs, onToggleSwitch, onButton, showPins }: {
+export const Board = memo(function Board({ board, inputs, onToggleSwitch, onButton, showPins }: {
   board: BoardState;
   inputs: InputState;
   onToggleSwitch: (bit: number) => void;
@@ -341,7 +346,7 @@ export function Board({ board, inputs, onToggleSwitch, onButton, showPins }: {
 
           {/* Four 7-segment displays: digit 3 is leftmost, digit 0 rightmost */}
           {[3, 2, 1, 0].map((digit, position) => (
-            <Digit key={digit} index={digit} x={digitX(position)} segments={board.sevenSegment[digit] ?? []} />
+            <Digit key={digit} index={digit} x={digitX(position)} segments={board.sevenSegment[digit] ?? []} levels={board.levels?.segments[digit]} />
           ))}
 
           {/* RGB 8×8 matrix module (overhangs PCB) */}
@@ -358,7 +363,7 @@ export function Board({ board, inputs, onToggleSwitch, onButton, showPins }: {
               const cy = MATRIX.y + cell * (r + 0.5);
               return (
                 <g key={`${r}-${c}`}>
-                  <circle cx={cx} cy={cy} r={cell * 0.36} fill={mask ? MATRIX_RGB[mask] : "#cfd3cd"} opacity={mask ? 1 : 0.86} />
+                  <circle cx={cx} cy={cy} r={cell * 0.36} fill={mask ? MATRIX_RGB[mask] : "#cfd3cd"} opacity={mask ? glow(board.levels?.matrix[r]?.[c]) : 0.86} />
                   {mask ? <circle cx={cx} cy={cy} r={cell * 0.34} fill="url(#dotDiffuser)" opacity="0.75" /> : (
                     <path d={`M${cx - 4} ${cy + 3} v-6 M${cx} ${cy + 3} v-6 M${cx + 4} ${cy + 3} v-6`} stroke="#9ca19a" strokeWidth="0.9" />
                   )}
@@ -367,7 +372,7 @@ export function Board({ board, inputs, onToggleSwitch, onButton, showPins }: {
             }))}
           </g>
 
-          <Max1000 leds={board.leds} />
+          <Max1000 leds={board.leds} levels={board.levels?.leds} />
 
           {/* switch row */}
           <rect x={SWITCHES.x - 12} y={SWITCHES.y - 14} width={8 * SWITCHES.pitch + 14} height="6" fill="none" />
@@ -392,10 +397,11 @@ export function Board({ board, inputs, onToggleSwitch, onButton, showPins }: {
           <g aria-label={`Semafor: ${TRAFFIC.filter((t) => board.traffic[t.key]).map((t) => t.key).join(", ") || "ugašen"}`} role="img">
             {TRAFFIC.map((light) => {
               const on = board.traffic[light.key];
+              const level = glow(board.levels?.traffic[["red", "yellow", "green"].indexOf(light.key)]);
               return (
                 <g key={light.key}>
-                  {on && <circle cx={413} cy={light.y} r="20" fill={light.on} opacity="0.35" filter="url(#matrixBloom)" />}
-                  <circle cx={413} cy={light.y} r="11" fill={on ? light.on : light.off} stroke="#0a2a14" />
+                  {on && <circle cx={413} cy={light.y} r="20" fill={light.on} opacity={0.35 * level} filter="url(#matrixBloom)" />}
+                  <circle cx={413} cy={light.y} r="11" fill={on ? light.on : light.off} stroke="#0a2a14" opacity={on ? level : 1} />
                   <ellipse cx={410} cy={light.y - 4} rx="5" ry="3" fill="#fff" opacity={on ? 0.55 : 0.18} />
                 </g>
               );
@@ -430,7 +436,7 @@ export function Board({ board, inputs, onToggleSwitch, onButton, showPins }: {
       </div>
     </div>
   );
-}
+});
 
 function PinLabels() {
   const tags: Array<[number, number, string]> = [

@@ -3,7 +3,8 @@ import {
   ArrowsInLineHorizontal, ArrowsOutLineHorizontal, CornersOut, DownloadSimple, Eye, EyeSlash,
   MagnifyingGlass, MagnifyingGlassMinus, MagnifyingGlassPlus, PushPin, PushPinSlash, Crosshair, ListChecks,
 } from "@phosphor-icons/react";
-import { formatTime, formatValue, indexAt, valueAt, type Radix, type Track, type WaveStore } from "./store";
+import { BUSY, formatTime, formatValue, indexAt, toVcd, valueAt, type Radix, type Track, type WaveStore } from "./store";
+import type { Engine } from "../types";
 
 const ROW = 30;
 const AXIS = 30;
@@ -31,10 +32,15 @@ function css(name: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#888";
 }
 
-export function LogicAnalyzer({ store, sessionId, running, compact }: { store: WaveStore; sessionId: string | null; running: boolean; compact?: boolean }) {
+type View = { start: number; span: number };
+
+export function LogicAnalyzer({ store, sessionId, running, compact, engine = "ghdl", fastInputLog, top = "" }: {
+  store: WaveStore; sessionId: string | null; running: boolean; compact?: boolean;
+  engine?: Engine; fastInputLog?: () => Promise<Array<[number, string]>>; top?: string;
+}) {
   const version = useSyncExternalStore(useCallback((cb) => store.subscribe(cb), [store]), () => store.version);
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
-  const [view, setView] = useState({ start: 0, span: 2_000_000_000 }); // 2 µs
+  const [baseView, setBaseView] = useState<View>({ start: 0, span: 2_000_000_000 }); // 2 µs
   const [follow, setFollow] = useState(true);
   const [cursorA, setCursorA] = useState<number | null>(null);
   const [cursorB, setCursorB] = useState<number | null>(null);
@@ -77,11 +83,18 @@ export function LogicAnalyzer({ store, sessionId, running, compact }: { store: W
   const endFs = store.endFs;
   const startFs = store.trimmedBeforeFs;
 
-  // follow the live edge while running
-  useEffect(() => {
-    if (!follow || endFs <= 0) return;
-    setView((v) => (endFs > v.start + v.span || endFs < v.start ? { ...v, start: Math.max(0, endFs - v.span * 0.92) } : v));
-  }, [endFs, follow]);
+  // Follow the live edge while running. Derived during render (no state update per frame),
+  // so a fast stream of frames cannot chain effect updates.
+  const view = useMemo<View>(() => (
+    follow && endFs > 0 && (endFs > baseView.start + baseView.span || endFs < baseView.start)
+      ? { ...baseView, start: Math.max(0, endFs - baseView.span * 0.92) }
+      : baseView
+  ), [baseView, follow, endFs]);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const setView = useCallback((next: View | ((v: View) => View)) => {
+    setBaseView(typeof next === "function" ? next(viewRef.current) : next);
+  }, []);
 
   // first data after a (re)start: show everything
   const prevEnd = useRef(0);
@@ -230,6 +243,30 @@ export function LogicAnalyzer({ store, sessionId, running, compact }: { store: W
           const x0 = toX(t0);
           const x1 = toX(t1);
           const value = values[i];
+          if (value === BUSY) {
+            // fast engine: the signal changed more often than the recording budget allows
+            ctx.fillStyle = colors.dense;
+            ctx.globalAlpha = 0.28;
+            ctx.fillRect(x0, hi, Math.max(1, x1 - x0), lo - hi);
+            ctx.globalAlpha = 0.6;
+            ctx.strokeStyle = colors.dense;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            for (let x = Math.floor(x0 / 6) * 6; x < x1; x += 6) {
+              const a = Math.max(x, x0);
+              ctx.moveTo(a, lo);
+              ctx.lineTo(Math.min(x + (lo - hi), x1), lo - (Math.min(x + (lo - hi), x1) - a));
+            }
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+            if (x1 - x0 > 120) {
+              ctx.fillStyle = colors.text;
+              ctx.fillText("česte promene — za svaku ivicu koristi Step ili sporiju brzinu", x0 + 6, mid + 0.5);
+            }
+            prevY = null;
+            i += 1;
+            continue;
+          }
           if (x1 - x0 < 1 && i + 1 < times.length && times[i + 1] <= tEnd) {
             // many transitions inside one pixel: draw an activity bar and skip ahead
             const pixelEnd = toT(Math.floor(x0) + 1);
@@ -413,6 +450,25 @@ export function LogicAnalyzer({ store, sessionId, running, compact }: { store: W
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   };
 
+  const download = (text: string, name: string, type: string) => {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([text], { type }));
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+
+  const exportVcd = () => download(toVcd(store, top), `${top || "lprs1"}.vcd`, "text/plain");
+
+  const exportTestbench = async () => {
+    if (!fastInputLog || !sessionId) return;
+    const log = await fastInputLog();
+    const response = await fetch(`/api/sessions/${sessionId}/testbench.vhd`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ log }),
+    });
+    if (response.ok) download(await response.text(), `${top || "lprs1"}_replay_tb.vhd`, "text/plain");
+  };
+
   const totalHeight = visible.length * ROW;
   const hoverTrack = hover ? visible[hover.row] : undefined;
 
@@ -460,8 +516,17 @@ export function LogicAnalyzer({ store, sessionId, running, compact }: { store: W
             )}
           </div>
           <button className="text-btn" onClick={exportCsv} disabled={!visible.length} title="CSV vidljivih signala u vidljivom vremenskom opsegu"><DownloadSimple /> CSV</button>
-          <a className={`text-btn ${sessionId && endFs ? "" : "disabled"}`} href={sessionId ? `/api/sessions/${sessionId}/wave.vcd` : undefined} download title="Kompletan VCD koji je GHDL zapisao"><DownloadSimple /> VCD</a>
-          <a className={`text-btn ${sessionId && endFs ? "" : "disabled"}`} href={sessionId ? `/api/sessions/${sessionId}/testbench.vhd` : undefined} download title="VHDL testbench koji ponavlja istoriju ulaza"><DownloadSimple /> Testbench</a>
+          {engine === "fast" ? (
+            <>
+              <button className="text-btn" onClick={exportVcd} disabled={!endFs} title="VCD snimljenih promena (segmenti sa čestim promenama su x)"><DownloadSimple /> VCD</button>
+              <button className="text-btn" onClick={() => void exportTestbench()} disabled={!endFs || !sessionId} title="VHDL testbench koji ponavlja istoriju ulaza"><DownloadSimple /> Testbench</button>
+            </>
+          ) : (
+            <>
+              <a className={`text-btn ${sessionId && endFs ? "" : "disabled"}`} href={sessionId ? `/api/sessions/${sessionId}/wave.vcd` : undefined} download title="Kompletan VCD koji je GHDL zapisao"><DownloadSimple /> VCD</a>
+              <a className={`text-btn ${sessionId && endFs ? "" : "disabled"}`} href={sessionId ? `/api/sessions/${sessionId}/testbench.vhd` : undefined} download title="VHDL testbench koji ponavlja istoriju ulaza"><DownloadSimple /> Testbench</a>
+            </>
+          )}
         </div>
       </div>
 

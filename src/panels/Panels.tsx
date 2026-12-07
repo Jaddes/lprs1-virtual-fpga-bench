@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Copy, FileCode, FolderOpen, FilePlus, Trash, WarningCircle, XCircle, Info, Broom } from "@phosphor-icons/react";
-import type { BoardState, Diagnostic, InputState, LogLine, PinRow, ProjectFile } from "../types";
+import type { BoardState, Diagnostic, Engine, FastPayload, InputState, LogLine, PinRow, ProjectFile } from "../types";
 import { EXAMPLES, type Example } from "../examples";
 
 // ------------------------------------------------------------------ console
@@ -70,6 +70,11 @@ export function ProjectPanel(props: {
   setClockNs: (n: number) => void;
   cyclesPerTick: number;
   setCyclesPerTick: (n: number) => void;
+  engine: Engine;
+  enginePref: Engine;
+  setEngine: (engine: Engine) => void;
+  fastInfo: FastPayload["info"] | null;
+  compiled: boolean;
 }) {
   const localEntities = useMemo(() => {
     const names = new Set(props.entities);
@@ -118,12 +123,35 @@ export function ProjectPanel(props: {
             <input id="period" type="number" min="0.001" step="0.001" value={props.clockNs} onChange={(e) => props.setClockNs(Number(e.target.value))} />
             <span>ns · {freq >= 1 ? `${freq.toFixed(3)} MHz` : `${(freq * 1000).toFixed(3)} kHz`}</span>
           </div>
-          <label htmlFor="speed">Brzina u Run režimu</label>
-          <div className="with-unit">
-            <select id="speed" value={props.cyclesPerTick} onChange={(e) => props.setCyclesPerTick(Number(e.target.value))}>
-              {[1, 4, 16, 64, 256, 1024, 4096, 16384, 65536].map((n) => <option key={n} value={n}>{n.toLocaleString("en-US")} taktova po koraku</option>)}
-            </select>
+          <span className="label">Engine</span>
+          <div className="engine-choice" role="radiogroup" aria-label="Engine simulacije">
+            <label className={props.enginePref === "fast" ? "on" : ""}>
+              <input type="radio" name="engine" checked={props.enginePref === "fast"} onChange={() => props.setEngine("fast")} />
+              <b>Brzi (realno vreme)</b>
+              <span>GHDL sintetiše dizajn, netlista radi u browseru na 12 MHz. Ponaša se kao FPGA.</span>
+            </label>
+            <label className={props.enginePref === "ghdl" ? "on" : ""}>
+              <input type="radio" name="engine" checked={props.enginePref === "ghdl"} onChange={() => props.setEngine("ghdl")} />
+              <b>GHDL (precizna VHDL simulacija)</b>
+              <span>Događajna VHDL semantika i kompletan VCD. Sporije; za velike delitelje smanji brojač.</span>
+            </label>
           </div>
+          {props.compiled && props.enginePref === "fast" && props.engine !== "fast" && (
+            <p className="hint warn span2">Brzi engine nije dostupan za ovaj dizajn (razlog je u konzoli), pa se koristi GHDL.</p>
+          )}
+          {props.compiled && props.engine === "fast" && props.fastInfo && (
+            <p className="hint span2">Sintetisano: {props.fastInfo.registers} bitova registara, {props.fastInfo.combNodes} kombinacionih čvorova{props.fastInfo.fastPath ? "" : ", izvedeni taktovi"}.</p>
+          )}
+          {props.engine === "ghdl" && (
+            <>
+              <label htmlFor="speed">Brzina u Run režimu</label>
+              <div className="with-unit">
+                <select id="speed" value={props.cyclesPerTick} onChange={(e) => props.setCyclesPerTick(Number(e.target.value))}>
+                  {[1, 4, 16, 64, 256, 1024, 4096, 16384, 65536].map((n) => <option key={n} value={n}>{n.toLocaleString("en-US")} taktova po koraku</option>)}
+                </select>
+              </div>
+            </>
+          )}
         </div>
         <p className="hint">Period se čuva uz projekat i primenjuje se pri sledećem kompajliranju. Podrazumevano 83,333 ns = 12 MHz oscilator MAX1000.</p>
       </section>
