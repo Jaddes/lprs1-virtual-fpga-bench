@@ -35,7 +35,7 @@ Svesne razlike: ploča nije fotografija (programski SVG, nema nečitljivog gener
 - Tipografija: IBM Plex Sans 13–15 px za UI, IBM Plex Mono za kod, signale i tabularne brojače; nema funkcionalnog teksta ispod 12 px (osim silk-screen oznaka na samoj ploči, koje su deo prikaza ploče).
 - Boje: grafitna neutralna površina, jedan mint/cyan akcenat za aktivno stanje i signale; crvena/žuta/zelena/RGB samo za hardverske izlaze i greške.
 
-## Interakcija i runtime dokaz (`npm run test:e2e`, 17/17)
+## Interakcija i runtime dokaz (`npm run test:e2e`, 18/18)
 
 1. Demo se kompajlira kroz GHDL, simulacija kreće od takta 3 (power-on reset).
 2. SW7 pali LED7 i crveno svetlo semafora; promena ulaza = tačno jedan takt.
@@ -49,13 +49,14 @@ Svesne razlike: ploča nije fotografija (programski SVG, nema nečitljivog gener
 10. Primer `seg7_hex` prikazuje 0x2F: cifra 0 = F, cifra 1 = 2 (proveren tačan skup segmenata).
 11. Namerna sintaksna greška → `seg7_hex.vhd:50:…` u konzoli, klik otvara fajl i obeležava liniju; ispravan kod se ponovo kompajlira.
 12. FSM semafor: stanje se prikazuje imenom; SW0 drži automat u `HAZARD_*`, jedan klik na CENTER = jedan korak (`RED_YELLOW`).
-13. Brzi engine: primer `blink_divider` (pravi delitelj 12 MHz → 2 Hz) u režimu „Realno 1×“ — izmereni broj taktova prema zidnom vremenu je 0,75–1,1× realnog, prikazana brzina ≥ 60 %, LED pokazuju tačan broj polusekundi.
-14. Brzi engine: VCD izvoz (iz browsera) i replay testbench (backend, iz dnevnika ulaza workera).
-15. Prebacivanje na GHDL engine i nazad: oba kreću od takta 3, Step radi u oba.
-16. 1280×720 bez preklapanja/skrola.
-17. Konzola browsera bez grešaka i upozorenja tokom celog toka.
+13. Ploča: fokus na prekidače uvećava ih (> 150 %, prekidač i dalje klikabilan), dupli klik tačno udvostručuje zoom, uz **Pinovi** svaki deo ima svoj pin (M3, K1, E1, F1, H13, A8, D8, H8, J12…).
+14. Brzi engine: primer `blink_divider` (pravi delitelj 12 MHz → 2 Hz) u režimu „Realno 1×“ — izmereni broj taktova prema zidnom vremenu je 0,75–1,1× realnog, prikazana brzina ≥ 60 %, LED pokazuju tačan broj polusekundi.
+15. Brzi engine: VCD izvoz (iz browsera) i replay testbench (backend, iz dnevnika ulaza workera).
+16. Prebacivanje na GHDL engine i nazad: oba kreću od takta 3, Step radi u oba.
+17. 1280×720 bez preklapanja/skrola.
+18. Konzola browsera bez grešaka i upozorenja tokom celog toka.
 
-Testovi 1–12 se izvršavaju kroz brzi engine (podrazumevani), test 15 i kroz GHDL engine.
+Testovi 1–12 se izvršavaju kroz brzi engine (podrazumevani), test 16 i kroz GHDL engine.
 
 ## Nalazi i ispravke tokom QA
 
@@ -68,6 +69,8 @@ Testovi 1–12 se izvršavaju kroz brzi engine (podrazumevani), test 15 i kroz G
 - P1 (ispravljeno, brzi engine): 30 kadrova u sekundi + `setView` u efektu „Follow“ izazivali su lanac React ažuriranja („Maximum update depth exceeded“) i zagušenje glavne niti → pogled se izvodi tokom render-a, ploča se precrtava samo kad se vidljivo stanje promeni (svetlina kvantizovana na 5 %), brojač taktova ima svoje stanje.
 - P2 (ispravljeno, brzi engine): dekoder ploče je obrađivao 12 M promena izlaza u sekundi pojedinačno → promene se sabiraju po vrednosti izlazne reči (heš nad typed array-ima), 4–6× brže; demo u browseru sa 68 % na ~90–106 % realnog vremena.
 - P2 (ispravljeno): `.form-grid input` je nadjačavao stil radio dugmeta za izbor engine-a.
-- P3 (otvoreno): veliki dizajni (CPU iz Lab 8, 4243 bita registara) u brzom engine-u ~0,5 M taktova/s; sledeći korak bi bila inkrementalna (događajna) evaluacija kombinacione logike.
+- P3 (rešeno): CPU iz Lab 8 u brzom engine-u ~0,5 M taktova/s → događajna evaluacija za velike dizajne (prljave grupe čvorova + preskakanje celih delova), ~11,5 M taktova/s kad procesor stoji u petlji.
+- P2 (ispravljeno): oznake pinova bile su dugački nizovi sitnog teksta na nekoliko mesta → svaki deo ima svoj pin uz sebe; oznake prekidača iznad prekidača da se ne sudaraju sa tasterom UP.
+- P2 (novo): zoom ka kursoru, dupli klik uvećava mesto, fokus na deo ploče (okvir uzima u obzir traku sa kontrolama pogleda).
 
 final result: passed

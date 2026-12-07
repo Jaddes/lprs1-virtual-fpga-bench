@@ -1,5 +1,45 @@
 # Izmene
 
+## 2026-12-07 — Brži CPU iz Lab 8, zoom na delove ploče, pregledni pinovi
+
+### Zašto
+
+- CPU iz Lab 8 je u brzom engine-u radio samo ~0,5 M taktova/s (≈ 4 % realnog vremena).
+  Uzrok: memorija podataka (256 × 16 bita) se pri resetu puni početnim sadržajem, pa je GHDL
+  ne može sintetisati kao RAM — postaje 4096-bitni registar sa ~1500 kombinacionih čvorova,
+  a engine ih je računao sve u svakom taktu, iako se posle programa gotovo ništa ne menja.
+- Oznake pinova na ploči bile su dugački nizovi sitnog teksta skupljeni na nekoliko mesta i
+  nisu stajale uz deo na koji se odnose; nije postojao način da se brzo uveća određeni deo ploče.
+
+### Šta je promenjeno
+
+- `server/fastsim.py`: **događajna evaluacija** za dizajne sa više od 300 kombinacionih
+  čvorova. Svaka grupa čvorova ima „prljav“ fleg koji se postavlja samo kad se promeni neki
+  njen ulaz (izlaz druge grupe, registar, ulaz ploče, upis u memoriju); registarski blok se
+  izvršava samo kad su mu se ulazi promenili (rezultat bi inače bio isti); grupe su složene u
+  delove od 48, pa se deo bez ijedne promene preskače jednom proverom. Mali dizajni ostaju
+  na dosadašnjoj (za njih bržoj) putanji.
+- Ploča: zoom ka kursoru (Ctrl + točkić), dupli klik uvećava to mesto (Shift + dupli klik
+  umanjuje), meni **fokus** (displeji, matrica, MAX1000 i LED, prekidači, tasteri i semafor).
+- **Pinovi**: pin uz svaki deo — iznad prekidača i LED-ova, pored tastera i svetala semafora,
+  iznad svake kolone matrice (iste linije su segmenti a…dp), plus selekcioni pinovi multipleksa.
+
+### Kako je provereno
+
+- `tests/test_fastsim.py`: svi testovi ekvivalencije sa GHDL-om ponovljeni sa prinudno
+  uključenom događajnom evaluacijom (34/34 backend testova).
+- Ručno nad 13 lab zadataka (uklj. CPU) u oba režima: nijedna razlika.
+- `npm run test:e2e` 18/18 (nova provera: fokus, dupli klik, pinovi).
+
+### Rezultat
+
+| Dizajn | Pre | Posle |
+|---|---|---|
+| CPU iz Lab 8 (posle programa, u petlji) | ~0,5 M taktova/s | ~11,5 M taktova/s (≈ 96 % realnog), 8 M sa talasnim oblicima |
+
+Ograničenje: ubrzanje zavisi od toga koliko se logike menja po taktu; dok CPU aktivno
+izvršava instrukcije, menja se veći deo kola i brzina je manja.
+
 ## 2026-12-07 — Brzi engine: simulacija u realnom vremenu (12 MHz)
 
 Commitovi: `f4264b5`, `150a718`, `34a2874`.
