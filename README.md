@@ -1,6 +1,9 @@
 # LPRS1 Virtual FPGA Bench
 
-Lokalni emulator platforme **LPRS1 MAX1000 Shield v1.0**. Virtuelna ploča prati raspored fizičke ploče (`docs/reference/lprs1-board-photo.jpg`), a svako stanje LED dioda, RGB matrice, sedmosegmentnih displeja i semafora nastaje iz stvarnog VHDL izvršavanja kroz GHDL — frontend ne računa nijedan rezultat.
+Lokalni emulator platforme **LPRS1 MAX1000 Shield v1.0**. Virtuelna ploča prati raspored fizičke ploče (`docs/reference/lprs1-board-photo.jpg`), a svako stanje LED dioda, RGB matrice, sedmosegmentnih displeja i semafora nastaje iz korisnikovog VHDL-a obrađenog GHDL-om — frontend ne izmišlja nijedan rezultat. Postoje dva engine-a:
+
+- **Brzi (podrazumevani)** — GHDL sintetiše dizajn (`ghdl --synth`), backend netlistu prevodi u JavaScript, a ona radi u Web Workeru na stvarnih **12 MHz u realnom vremenu**. Pravi delitelji (12 000 000 taktova = 1 s) rade bez skraćivanja.
+- **GHDL** — živ `ghdl -r` proces sa događajnom VHDL semantikom i kompletnim VCD-om; sporiji, za detaljnu analizu.
 
 Projekat je objavljen pod [MIT licencom](LICENSE). Tehnički izvori, konceptualne reference i licence zavisnosti opisani su u dokumentu [Acknowledgements and sources](SOURCES.md).
 
@@ -9,7 +12,7 @@ Projekat je objavljen pod [MIT licencom](LICENSE). Tehnički izvori, konceptualn
 ## Mogućnosti
 
 - **Ploča**: 8 prekidača, tasteri UP/LEFT/CENTER/RIGHT/DOWN + RESET, 8 LED na MAX1000 modulu, RGB 8×8 matrica, 4 sedmosegmentna displeja, semafor. Geometrija je izmerena sa fotografije; blagi 3D nagib, zoom (Ctrl + točkić), rotacija (Alt + prevlačenje) i **Reset view**. Opcioni prikaz pinova na ploči.
-- **Simulacija**: GHDL 6 (VHDL-2008, `-fsynopsys -frelaxed`), jedan živ GHDL proces po sesiji. Run / Pause / Step (1 i 100 taktova) / Reset (taster 2 takta) / Stop (povratak na t = 0). Bez ograničenja dužine istorije.
+- **Simulacija**: GHDL 6 (VHDL-2008, `-fsynopsys -frelaxed`). Brzi engine u realnom vremenu (brzina: realno 1×, maksimalno, sporije 10× … 100 000×) ili GHDL engine (jedan živ GHDL proces po sesiji); izbor u Project panelu. Run / Pause / Step (1 i 100 taktova) / Reset (taster 2 takta) / Stop (povratak na t = 0). Bez ograničenja dužine istorije. U brzom engine-u svetlina LED, segmenata i tačaka matrice prati stvarni duty cycle multipleksa.
 - **Projekti**: otvaranje celog Quartus foldera ili pojedinačnih `.vhd/.vhdl/.qsf/.qpf/.sdc` fajlova; top-level iz QSF/QPF, period takta iz SDC-a. Mapiranje po fizičkim pinovima iz QSF-a, a bez QSF-a po imenima portova.
 - **Greške kompajlera**: lista `fajl:linija:kolona` iz GHDL-a; klik otvara fajl i obeležava liniju u editoru.
 - **Logic analyzer** (preko cele širine): zoom (Ctrl/⌘ + točkić, pinch, `+`/`-`), pan (prevlačenje, Shift + točkić, horizontalni swipe, strelice), **Fit** i **Reset zoom**, automatsko praćenje (Follow) koje se isključuje kad korisnik ode unazad, markeri A (klik) i B (Shift + klik) sa Δ u ns, tooltip vrednosti, podesiva širina kolone signala, filter, izbor vidljivih signala, pinovanje, drag-and-drop redosled, bus format hex/bin/unsigned/signed, **FSM stanja po imenu** (npr. `RED_YELLOW`). Izvoz: CSV (vidljivi signali u vidljivom opsegu), kompletan VCD i VHDL testbench koji ponavlja istoriju ulaza.
@@ -19,8 +22,10 @@ Projekat je objavljen pod [MIT licencom](LICENSE). Tehnički izvori, konceptualn
 
 ```text
 React 19 + TypeScript (Vite)
-  ├─ useSimulator  — WebSocket /ws, serijalizovani zahtevi, red ulaza (nijedan klik se ne gubi)
-  ├─ Board (SVG)   — čisto prikazuje BoardState iz backenda
+  ├─ useSimulator  — bira engine; WebSocket /ws za GHDL, Web Worker za brzi engine; red ulaza (nijedan klik se ne gubi)
+  ├─ fast/engine.worker.ts — izvršava generisani model u realnom vremenu, snima talasne oblike
+  ├─ fast/decoder.ts       — LPRS1 multipleks + svetlina (duty cycle) za brzi engine
+  ├─ Board (SVG)   — čisto prikazuje BoardState (iz backenda ili workera)
   └─ LogicAnalyzer — canvas renderer nad WaveStore (delta stream)
         │ WebSocket JSON
         ▼
@@ -28,9 +33,10 @@ FastAPI (server/main.py)
   └─ SimulationSession (server/session.py)
        ├─ vhdl.py       entiteti, portovi (i generički opsezi), FSM enum tipovi, GHDL dijagnostike
        ├─ board.py      LPRS1 pin profil, QSF parser, dekoder multipleksa
+       ├─ fastsim.py    ghdl --synth -> Verilog netlista -> JavaScript model (brzi engine)
        ├─ testbench.py  interaktivni testbench (stdin) + replay testbench za izvoz
        ├─ vcd.py        inkrementalno čitanje VCD-a koji GHDL još piše
-       └─ ghdl -r … lprs1_generated_tb --vcd=wave.vcd   (živ proces)
+       └─ ghdl -r … lprs1_generated_tb --vcd=wave.vcd   (živ proces, GHDL engine)
 ```
 
 ### Kako radi simulacija
@@ -41,6 +47,18 @@ FastAPI (server/main.py)
 4. Backend inkrementalno čita VCD i šalje frontendu samo nove promene.
 
 Jedan Run korak izvršava 1–65 536 taktova (Project → Brzina). Promena prekidača/tastera izvršava tačno jedan takt sa novim ulazom; svaka promena tastera postaje bar jedan takt, pa ni najkraći klik ne nestaje.
+
+### Brzi engine (realno vreme)
+
+1. Posle GHDL analize backend pokreće `ghdl --synth --out=verilog <top>` nad istom `work` bibliotekom. GHDL tada radi isto što i Quartus pre fitovanja: od VHDL-a pravi registre, multipleksere, sabirače, komparatore i RAM/ROM.
+2. `server/fastsim.py` parsira tu netlistu, poravnava hijerarhiju (spaja žice portova, pa takt podmodula postaje takt ploče), sortira kombinacionu logiku topološki i generiše JavaScript. Vrednosti do 32 bita su brojevi, šire se dele na 32-bitne delove (memorija od 4096 bita, 40-bitni brojači…), a stanje je u `Uint32Array`. Registri se okidaju tačno na ivicama iz liste osetljivosti (asinhroni reset, `falling_edge`, izvedeni taktovi), RAM upisi su neblokirajući. Strukturne kombinacione petlje koje se u praksi ne aktiviraju (npr. adresa memorije preko multipleksera sa njenim izlazom) računaju se iterativno, kao delta ciklusi; petlja koja stvarno osciluje prijavljuje grešku.
+3. Browser izvršava model u Web Workeru, takt po takt, i drži korak sa stvarnim vremenom (12 MHz). Ploča se crta 30 puta u sekundi; svetlina elemenata je izmeren duty cycle u tom kadru.
+4. Talasni oblici: svaka promena signala se beleži dok ih po kadru ima najviše 256. Signal koji se menja češće (npr. takt ili brojač delitelja) dobija šrafiran segment „česte promene“ i tačnu vrednost na kraju kadra. Za svaku ivicu: Step ili sporija brzina (npr. „Sporije 100 000×“ = 120 Hz).
+5. Ako sinteza nije moguća (npr. `wait for` u dizajnu, inout portovi, latch), konzola navodi razlog i automatski se koristi GHDL engine.
+
+Ispravnost: `tests/test_fastsim.py` za demo, sve primere i namerno teške dizajne (40/64-bitna aritmetika, označena poređenja, promenljiva pomeranja, množenje, RAM sa promenljivom adresom, izvedeni takt i `falling_edge`, hijerarhija sa generic-ima) pušta isti nasumični niz ulaza kroz **oba** engine-a i poredi sve pinove ploče posle svakog takta. Isto poređenje je tokom razvoja ručno pokrenuto i nad 13 rešenih lab zadataka (Lab 3–8, uključujući CPU iz Lab 8): nijedna razlika (kod dva dizajna, `automat` sa deliteljem od 0,5 s i `lprs_hello`, izlazi se tokom kratkog testa nisu ni menjali).
+
+Izmerena brzina brzog engine-a na ovom računaru (Edge, sa snimanjem talasnih oblika): `blink_divider` (pravi 2 Hz delitelj) 165–226 % realnog vremena, `automat` iz Lab 6 ~150 % (Node, 18,6 M taktova/s), `lprs1_demo` i `seg7_hex` (izlazi se menjaju svakog takta) 88–106 %, CPU iz Lab 8 (4243 bita registara) ~0,5 M taktova/s ≈ 4 %. GHDL engine za iste dizajne: 16 000–170 000 taktova/s.
 
 ### Dekodiranje displeja (LPRS1)
 
@@ -94,12 +112,12 @@ Otvori `http://127.0.0.1:4173`. `dev.py` pokreće FastAPI na portu 8000 i Vite n
 ## Upotreba
 
 1. **Project → Otvori folder** (Quartus projekat) ili **Otvori fajlove**, ili izaberi primer. `db/`, `output_files/`, `simulation/` i sl. se preskaču.
-2. Proveri top-level entitet i period takta (podrazumevano 83,333 ns = 12 MHz), pa **Compile** (`Ctrl+Enter` ili `F5`).
+2. Proveri top-level entitet, period takta (podrazumevano 83,333 ns = 12 MHz) i engine (Project → Engine), pa **Compile** (`Ctrl+Enter` ili `F5`). Brzinu brzog engine-a biraš u traci pored Stop dugmeta; „Realno vreme“ u traci pokazuje koliko engine stiže.
 3. Menjaj prekidače (klik ili `0`–`7`), drži tastere mišem ili strelicama/`Enter` dok je ploča u fokusu (`R` = reset).
 4. **Run/Pause** (`razmak`), **Step** (`.`), **100 taktova**, **Reset**, **Stop**.
 5. U analizatoru klikni za marker A, Shift + klik za B; Ctrl + točkić za zoom.
 
-Primeri su u `examples/`: `led_switches`, `counter`, `seg7_hex` (multipleks 4 cifre), `traffic_fsm` (Murov automat), plus ugrađeni `lprs1_demo`.
+Primeri su u `examples/`: `led_switches`, `counter`, `seg7_hex` (multipleks 4 cifre), `traffic_fsm` (Murov automat), `blink_divider` (pravi delitelj 12 MHz → 2 Hz, za realno vreme), plus ugrađeni `lprs1_demo`.
 
 ## Testovi
 
@@ -108,17 +126,20 @@ npm run typecheck        # TypeScript
 npm run build            # produkcijski build + Sites paket
 npm run test:sites       # Sites worker (4 testa)
 npm run test:smoke       # originalni smoke test backenda
-npm run test:backend     # 17 testova backenda nad pravim GHDL-om
-npm run test:e2e         # 14 provera u browseru; zahteva pokrenut `python dev.py`
+npm run test:backend     # 28 testova backenda nad pravim GHDL-om (uklj. ekvivalenciju brzog engine-a; treba Node.js)
+npm run test:e2e         # 17 provera u browseru; zahteva pokrenut `python dev.py`
 ```
 
 `test:backend` pokriva: demo tok (prekidači, tasteri, reset, pin mapa), 300 000 taktova bez limita istorije, restart na t = 0, power-on sa trenutnim položajem prekidača, dekodiranje 7-seg cifara i RGB kanala, pull-up podrazumevani displej 3, dijagnostike sa fajlom/linijom/kolonom, više fajlova i lab-imena portova, generičke širine, QSF parser, FSM enum u talasnim oblicima, determinizam (izvezeni replay testbench daje iste izlaze) kompajliranje svih primera, potpun VCD posle jednog koraka i ceo WebSocket/HTTP protokol.
 
 ## Ograničenja
 
-- Ovo je RTL simulator: nema kašnjenja stvarnog čipa, timing analize ni `.sof` bitstreama (za to služi Quartus).
+- Nijedan engine ne modeluje kašnjenja stvarnog čipa, timing analizu ni `.sof` bitstream (za to služi Quartus).
+- Brzi engine simulira sintetisan hardver, ne VHDL događaje: nepotpuna lista osetljivosti ponaša se kao na FPGA (ne kao u GHDL simulaciji), registri bez inicijalne vrednosti kreću od 0 (GHDL engine pokazuje `U` do reseta), a čisto simulacione konstrukcije (`wait for`, fajlovi) vraćaju dizajn na GHDL engine.
+- Brzi engine stiže realno vreme za tipične lab dizajne; dizajni koji menjaju izlaze svakog takta su blizu realnog vremena, a veliki dizajni (CPU iz Lab 8) znatno sporiji. Talasni oblici signala koji se menjaju češće od 256 puta po kadru nisu zapamćeni ivicu po ivicu (šrafirani segment; u VCD izvozu `x`).
+- E2e provera „realno vreme“ meri zidno vreme; na opterećenom računaru može povremeno da padne (tokom razvoja: 1 od 5 uzastopnih pokretanja).
 - Intel/Altera primitive (`altera_mf`, PLL, IP jezgra) zahtevaju odgovarajuće GHDL biblioteke ili RTL zamenu.
-- Simulirano vreme nije zidno vreme: 12 MHz se simulira tačno, ali brzina zavisi od broja promena signala. Izmereno na ovom računaru (GHDL 6 mcode, sa VCD-om): ~170 000 taktova/s kad izlazi miruju, ~29 000/s za 8-bitni brojač koji broji, ~16 000/s za demo koji menja sve izlaze svakog takta. Dizajni koji broje do 12 000 000 za 1 s rade, ali sporo; za simulaciju je praktično smanjiti modul brojača, kao što i lab vežbe preporučuju.
+- GHDL engine: simulirano vreme nije zidno vreme. Izmereno na ovom računaru (GHDL 6 mcode, sa VCD-om): ~170 000 taktova/s kad izlazi miruju, ~29 000/s za 8-bitni brojač koji broji, ~16 000/s za demo koji menja sve izlaze svakog takta. Za pune delitelje koristi brzi engine.
 - Pri dugim simulacijama sa brzim signalima VCD raste (desetine bajtova po promeni). Frontend čuva poslednjih 400 000 promena po signalu; kompletan VCD ostaje na disku do zatvaranja sesije i može se preuzeti.
 - Raspored kolona matrice (kolona 0 levo, red 0 gore) i redosled boja R/G/B za vrednosti 00/01/10 izvedeni su iz naziva signala i dostupnih laboratorijskih materijala; tražena zvanična dokumentacija za matricu nije bila dostupna. Videti [`SOURCES.md`](SOURCES.md#napomena-o-rgb-matrici).
 - Portovi tipa `integer`, zapisa ili nizova vektora nisu vezani za ploču (vide se u analizatoru ako ih GHDL upiše u VCD).

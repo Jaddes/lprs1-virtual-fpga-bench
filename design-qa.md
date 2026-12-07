@@ -35,7 +35,7 @@ Svesne razlike: ploča nije fotografija (programski SVG, nema nečitljivog gener
 - Tipografija: IBM Plex Sans 13–15 px za UI, IBM Plex Mono za kod, signale i tabularne brojače; nema funkcionalnog teksta ispod 12 px (osim silk-screen oznaka na samoj ploči, koje su deo prikaza ploče).
 - Boje: grafitna neutralna površina, jedan mint/cyan akcenat za aktivno stanje i signale; crvena/žuta/zelena/RGB samo za hardverske izlaze i greške.
 
-## Interakcija i runtime dokaz (`npm run test:e2e`, 14/14)
+## Interakcija i runtime dokaz (`npm run test:e2e`, 17/17)
 
 1. Demo se kompajlira kroz GHDL, simulacija kreće od takta 3 (power-on reset).
 2. SW7 pali LED7 i crveno svetlo semafora; promena ulaza = tačno jedan takt.
@@ -49,8 +49,13 @@ Svesne razlike: ploča nije fotografija (programski SVG, nema nečitljivog gener
 10. Primer `seg7_hex` prikazuje 0x2F: cifra 0 = F, cifra 1 = 2 (proveren tačan skup segmenata).
 11. Namerna sintaksna greška → `seg7_hex.vhd:50:…` u konzoli, klik otvara fajl i obeležava liniju; ispravan kod se ponovo kompajlira.
 12. FSM semafor: stanje se prikazuje imenom; SW0 drži automat u `HAZARD_*`, jedan klik na CENTER = jedan korak (`RED_YELLOW`).
-13. 1280×720 bez preklapanja/skrola.
-14. Konzola browsera bez grešaka i upozorenja tokom celog toka.
+13. Brzi engine: primer `blink_divider` (pravi delitelj 12 MHz → 2 Hz) u režimu „Realno 1×“ — izmereni broj taktova prema zidnom vremenu je 0,75–1,1× realnog, prikazana brzina ≥ 60 %, LED pokazuju tačan broj polusekundi.
+14. Brzi engine: VCD izvoz (iz browsera) i replay testbench (backend, iz dnevnika ulaza workera).
+15. Prebacivanje na GHDL engine i nazad: oba kreću od takta 3, Step radi u oba.
+16. 1280×720 bez preklapanja/skrola.
+17. Konzola browsera bez grešaka i upozorenja tokom celog toka.
+
+Testovi 1–12 se izvršavaju kroz brzi engine (podrazumevani), test 15 i kroz GHDL engine.
 
 ## Nalazi i ispravke tokom QA
 
@@ -59,6 +64,10 @@ Svesne razlike: ploča nije fotografija (programski SVG, nema nečitljivog gener
 - P1 (ispravljeno): VCD je kasnio jedan vremenski korak i bafer → flush mehanizam pre svakog odgovora; test proverava poslednju ivicu takta.
 - P2 (ispravljeno): signali su bili duplirani (testbench + DUT nivo) → analyzer prikazuje samo DUT hijerarhiju.
 - P2 (ispravljeno): flush preko širokog vektora usporavao je GHDL ~13× → celobrojni signal u 401 koraku.
-- P3 (otvoreno): Python čitanje VCD-a je najveći trošak kod dizajna koji menjaju mnogo signala svakog takta (~16 000 taktova/s za demo).
+- P3 (rešeno brzim engine-om): Python čitanje VCD-a je najveći trošak GHDL engine-a kod dizajna koji menjaju mnogo signala svakog takta (~16 000 taktova/s za demo). Brzi engine isti demo izvršava ~11–13 M taktova/s.
+- P1 (ispravljeno, brzi engine): 30 kadrova u sekundi + `setView` u efektu „Follow“ izazivali su lanac React ažuriranja („Maximum update depth exceeded“) i zagušenje glavne niti → pogled se izvodi tokom render-a, ploča se precrtava samo kad se vidljivo stanje promeni (svetlina kvantizovana na 5 %), brojač taktova ima svoje stanje.
+- P2 (ispravljeno, brzi engine): dekoder ploče je obrađivao 12 M promena izlaza u sekundi pojedinačno → promene se sabiraju po vrednosti izlazne reči (heš nad typed array-ima), 4–6× brže; demo u browseru sa 68 % na ~90–106 % realnog vremena.
+- P2 (ispravljeno): `.form-grid input` je nadjačavao stil radio dugmeta za izbor engine-a.
+- P3 (otvoreno): veliki dizajni (CPU iz Lab 8, 4243 bita registara) u brzom engine-u ~0,5 M taktova/s; sledeći korak bi bila inkrementalna (događajna) evaluacija kombinacione logike.
 
 final result: passed
