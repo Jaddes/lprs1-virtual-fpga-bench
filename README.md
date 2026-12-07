@@ -2,6 +2,8 @@
 
 Lokalni emulator platforme **LPRS1 MAX1000 Shield v1.0**. Virtuelna ploča prati raspored fizičke ploče (`docs/reference/lprs1-board-photo.jpg`), a svako stanje LED dioda, RGB matrice, sedmosegmentnih displeja i semafora nastaje iz stvarnog VHDL izvršavanja kroz GHDL — frontend ne računa nijedan rezultat.
 
+Projekat je objavljen pod [MIT licencom](LICENSE). Tehnički izvori, konceptualne reference i licence zavisnosti opisani su u dokumentu [Acknowledgements and sources](SOURCES.md).
+
 ![Radni prostor 1440×900](docs/screenshots/bench-1440x900.png)
 
 ## Mogućnosti
@@ -49,6 +51,8 @@ Jedan Run korak izvršava 1–65 536 taktova (Project → Brzina). Promena preki
 | `o_n_col_or_7segm[7:0]` | kolone 0–7, odnosno segmenti a, b, c, d, e, f, g, dp — aktivni na 0 |
 
 Linije multipleksa koje dizajn ne vodi čitaju se kao `1` (pull-up): tada je aktivan displej 3, što je ponašanje opisano u Lab 5. Svaki red/kanal i svaka cifra pamte poslednju vrednost dok su bili izabrani; element svetli ako je osvežen u poslednjih 40 ms simuliranog vremena (prag treperenja oka). Boje matrice se sabiraju (R+G = žuta, G+B = cijan, sve = bela).
+
+> **Napomena o RGB dokumentaciji:** zvanična dokumentacija koja jednoznačno određuje fizičku orijentaciju redova/kolona i mapiranje selektora na R/G/B kanale nije bila dostupna među dostavljenim i pregledanim materijalima. Trenutno tumačenje `red 0 = gore`, `kolona 0 = levo` i `00/01/10 = R/G/B` predstavlja dokumentovanu pretpostavku izvedenu iz naziva signala i dostupnih laboratorijskih materijala. Detalji i način kasnije korekcije opisani su u [`SOURCES.md`](SOURCES.md#napomena-o-rgb-matrici).
 
 ## LPRS1 pin profil
 
@@ -116,6 +120,11 @@ npm run test:e2e         # 14 provera u browseru; zahteva pokrenut `python dev.p
 - Intel/Altera primitive (`altera_mf`, PLL, IP jezgra) zahtevaju odgovarajuće GHDL biblioteke ili RTL zamenu.
 - Simulirano vreme nije zidno vreme: 12 MHz se simulira tačno, ali brzina zavisi od broja promena signala. Izmereno na ovom računaru (GHDL 6 mcode, sa VCD-om): ~170 000 taktova/s kad izlazi miruju, ~29 000/s za 8-bitni brojač koji broji, ~16 000/s za demo koji menja sve izlaze svakog takta. Dizajni koji broje do 12 000 000 za 1 s rade, ali sporo; za simulaciju je praktično smanjiti modul brojača, kao što i lab vežbe preporučuju.
 - Pri dugim simulacijama sa brzim signalima VCD raste (desetine bajtova po promeni). Frontend čuva poslednjih 400 000 promena po signalu; kompletan VCD ostaje na disku do zatvaranja sesije i može se preuzeti.
-- Raspored kolona matrice (kolona 0 levo, red 0 gore) i redosled boja R/G/B za vrednosti 00/01/10 izvedeni su iz naziva signala; zvanična dokumentacija za matricu nije bila dostupna.
+- Raspored kolona matrice (kolona 0 levo, red 0 gore) i redosled boja R/G/B za vrednosti 00/01/10 izvedeni su iz naziva signala i dostupnih laboratorijskih materijala; tražena zvanična dokumentacija za matricu nije bila dostupna. Videti [`SOURCES.md`](SOURCES.md#napomena-o-rgb-matrici).
 - Portovi tipa `integer`, zapisa ili nizova vektora nisu vezani za ploču (vide se u analizatoru ako ih GHDL upiše u VCD).
 - Fajlovi projekta se šalju backendu po relativnim putanjama; radni GHDL fajlovi se brišu po zatvaranju sesije.
+
+## Licenca i izvori
+
+- Kod i dokumentacija: [MIT License](LICENSE), © 2026 Boris Lahos.
+- Zvanični LPRS1 izvori, napomena o nedostajućoj RGB dokumentaciji, konceptualne reference i korišćeni alati: [Acknowledgements and sources](SOURCES.md).
