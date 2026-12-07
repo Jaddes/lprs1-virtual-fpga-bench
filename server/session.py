@@ -15,6 +15,7 @@ import uuid
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from . import fastsim
 from .board import ENDPOINT_PINS, PIN_PROFILE, BoardDecoder, endpoint_for, input_value, parse_qsf, port_bits
 from .testbench import TB_NAME, interactive_testbench, layout, replay_testbench
 from .vcd import IncrementalVcd
@@ -92,6 +93,7 @@ class SimulationSession:
         self.decoder = BoardDecoder(self.period_ns)
         self.vcd: IncrementalVcd | None = None
         self.sent_definitions = False
+        self.fast: fastsim.FastModel | None = None
 
     # ------------------------------------------------------------------ lifecycle
     @property
@@ -209,9 +211,30 @@ class SimulationSession:
             raise CompileError(parse_diagnostics(output), logs + output.strip().splitlines())
         warnings = [d for d in parse_diagnostics(output) if d.severity == "warning"]
         logs.append(f"GHDL analiza uspešna: {len(files)} VHDL fajl(a), top-level '{self.top}'.")
-
-        # 2) Build the simulation copy with FSM instrumentation and the interactive testbench.
         types = enum_types(vhdl)
+
+        # 2) Fast engine: synthesize with GHDL and translate the netlist to JavaScript.
+        self.fast = None
+        lay = layout(self.ports, self.qsf)
+        started = time.perf_counter()
+        try:
+            verilog = fastsim.synthesize(self.ghdl, GHDL_FLAGS, src_dir, "work", self.top)
+            self.fast = fastsim.build(
+                verilog, self.top, self.ports, self.qsf, lay.clock.name if lay.clock else None,
+                fastsim.signal_types(vhdl, types),
+            )
+            info = self.fast.info
+            logs.append(
+                f"Brzi engine spreman ({round((time.perf_counter() - started) * 1000)} ms): sintetisano "
+                f"{info['registers']} bitova registara, {info['combNodes']} kombinacionih čvorova"
+                + (", izvedeni taktovi/asinhroni događaji" if not info["fastPath"] else "") + "."
+            )
+        except fastsim.FastSimError as error:
+            logs.append(f"Brzi engine nije dostupan: {error} Simulacija ide kroz GHDL.")
+        except (subprocess.TimeoutExpired, OSError) as error:
+            logs.append(f"Brzi engine nije dostupan ({type(error).__name__}). Simulacija ide kroz GHDL.")
+
+        # 3) Build the simulation copy with FSM instrumentation and the interactive testbench.
         for attempt in ("instrumented", "plain"):
             self.enum_meta = {}
             for name, text in vhdl.items():
@@ -253,7 +276,23 @@ class SimulationSession:
             "entities": sorted(e.name for e in self.entities.values()),
             "sessionId": self.id,
         })
+        if self.fast is not None:
+            state["fast"] = self.fast_payload()
         return state
+
+    def fast_payload(self) -> dict[str, Any]:
+        assert self.fast is not None
+        lay = layout(self.ports, self.qsf)
+        return {
+            "code": self.fast.code,
+            "waveSignals": self.fast.wave_signals,
+            "info": self.fast.info,
+            "periodNs": self.period_ns,
+            "inEndpoints": fastsim.IN_ENDPOINTS,
+            "outEndpoints": fastsim.OUT_ENDPOINTS,
+            # endpoint of every input bit, in replay-testbench order (for testbench export)
+            "tbInputs": lay.input_endpoints(self.qsf),
+        }
 
     def pin_map(self) -> list[dict[str, Any]]:
         rows = []
@@ -379,5 +418,6 @@ class SimulationSession:
             released = {**inputs, "buttons": {**(inputs.get("buttons") or {}), "reset": False}}
             return merge_states(self._run(2, pressed), self._run(1, released))
 
-    def replay_testbench(self) -> str:
-        return replay_testbench(self.top, self.ports, self.qsf, self.period_fs, [(c, b) for c, b in self.input_log])
+    def replay_testbench(self, log: list[tuple[int, str]] | None = None) -> str:
+        entries = log if log is not None else [(c, b) for c, b in self.input_log]
+        return replay_testbench(self.top, self.ports, self.qsf, self.period_fs, entries)

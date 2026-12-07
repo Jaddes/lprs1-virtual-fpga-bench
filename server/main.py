@@ -65,6 +65,31 @@ def download_testbench(session_id: str) -> PlainTextResponse:
     )
 
 
+MAX_LOG_ENTRIES = 200_000
+
+
+@app.post("/api/sessions/{session_id}/testbench.vhd")
+def download_testbench_from_log(session_id: str, body: dict[str, Any]) -> PlainTextResponse:
+    """Replay testbench for an input log recorded by the in-browser fast engine."""
+    session = _session(session_id)
+    raw = body.get("log")
+    width = len(session.fast_payload()["tbInputs"]) if session.fast else None
+    if not isinstance(raw, list) or not raw or len(raw) > MAX_LOG_ENTRIES:
+        raise HTTPException(400, "Neispravan dnevnik ulaza.")
+    log: list[tuple[int, str]] = []
+    for entry in raw:
+        if not (isinstance(entry, list) and len(entry) == 2 and isinstance(entry[0], int) and isinstance(entry[1], str)):
+            raise HTTPException(400, "Neispravan unos u dnevniku ulaza.")
+        cycles, bits = entry
+        if cycles < 0 or cycles > 10**12 or (bits and set(bits) - {"0", "1"}) or (width is not None and len(bits) != width):
+            raise HTTPException(400, "Neispravan unos u dnevniku ulaza.")
+        log.append((cycles, bits))
+    return PlainTextResponse(
+        session.replay_testbench(log),
+        headers={"Content-Disposition": f'attachment; filename="{session.top}_replay_tb.vhd"'},
+    )
+
+
 def handle(session: SimulationSession, payload: dict[str, Any]) -> dict[str, Any]:
     message_type = payload.get("type")
     inputs = payload.get("inputs") or {}
