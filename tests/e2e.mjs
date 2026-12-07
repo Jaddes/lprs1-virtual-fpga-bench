@@ -179,6 +179,28 @@ await check("FSM states appear by name in the analyzer", async () => {
   assert.equal(await row.locator(".sig-value").textContent(), "RED_YELLOW", "one CENTER tap = one state step");
 });
 
+await check("board: focus on a part, double-click zoom, pin labels next to parts", async () => {
+  const zoom = async () => Number((await page.locator(".zoom-readout").textContent()).replace("%", ""));
+  await page.getByLabel("Fokus na deo ploče").selectOption({ label: "Prekidači" });
+  await page.waitForTimeout(300);
+  assert.ok((await zoom()) > 150, `fokus zoom ${await zoom()}`);
+  const sw = page.getByRole("switch", { name: "Prekidač SW3" });
+  const box = await sw.boundingBox();
+  assert.ok(box && box.width > 40, "prekidač je uvećan");
+  await page.getByLabel("Fokus na deo ploče").selectOption({ label: "Cela ploča" });
+  await page.waitForTimeout(300);
+  const before = await zoom();
+  const svg = await page.locator(".board-svg").boundingBox();
+  await page.mouse.dblclick(svg.x + svg.width * 0.2, svg.y + svg.height * 0.5);
+  await page.waitForTimeout(300);
+  assert.equal(await zoom(), Math.round(before * 2));
+  await page.getByRole("button", { name: /Pinovi/ }).click();
+  const tags = await page.locator(".pin-tags text").allTextContents();
+  for (const pin of ["M3", "K1", "E1", "F1", "H13", "A8", "D8", "H8", "J12"]) assert.ok(tags.includes(pin), `nema oznake ${pin}`);
+  await page.getByRole("button", { name: /Pinovi/ }).click();
+  await page.getByRole("button", { name: /Reset view/ }).click();
+});
+
 const ledValue = async (target) => {
   let value = 0;
   for (let bit = 0; bit < 8; bit++) if (await ledOn(target, bit)) value |= 1 << bit;

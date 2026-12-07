@@ -40,6 +40,16 @@ const SEGMENTS = [
 ];
 
 type View = { tilt: number; yaw: number; zoom: number; panX: number; panY: number };
+const MAX_ZOOM = 5;
+const MIN_ZOOM = 0.5;
+/** Board regions (SVG units) for the focus menu. */
+const FOCUS: Array<{ id: string; label: string; box: [number, number, number, number] }> = [
+  { id: "digits", label: "Displeji", box: [44, 52, 326, 116] },
+  { id: "matrix", label: "RGB matrica", box: [8, 160, 370, 370] },
+  { id: "module", label: "MAX1000 i LED", box: [388, 34, 362, 152] },
+  { id: "switches", label: "Prekidači", box: [414, 206, 320, 100] },
+  { id: "buttons", label: "Tasteri i semafor", box: [388, 286, 372, 200] },
+];
 const DEFAULT_VIEW: View = { tilt: 10, yaw: 0, zoom: 1, panX: 0, panY: 0 };
 const FLAT_VIEW: View = { tilt: 0, yaw: 0, zoom: 1, panX: 0, panY: 0 };
 
@@ -212,12 +222,59 @@ export const Board = memo(function Board({ board, inputs, onToggleSwitch, onButt
     try { localStorage.setItem("lprs1.boardView", JSON.stringify(view)); } catch { /* ignore */ }
   }, [view]);
 
-  const zoomBy = useCallback((factor: number) => setView((v) => ({ ...v, zoom: Math.min(3, Math.max(0.5, v.zoom * factor)) })), []);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [focus, setFocus] = useState("");
+
+  /** Camera geometry: size of the (untransformed) camera box and its transform origin on screen. */
+  const camera = () => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect) return null;
+    const w = rect.width - 24;
+    const h = rect.height - 22;
+    return { w, h, ox: rect.left + 12 + w * 0.5, oy: rect.top + 10 + h * 0.55 };
+  };
+
+  /** Zoom keeping the screen point (clientX, clientY) fixed; without a point, zoom at the center. */
+  const zoomAt = useCallback((factor: number, clientX?: number, clientY?: number) => {
+    const cam = camera();
+    setFocus("");
+    setView((v) => {
+      const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, v.zoom * factor));
+      if (!cam || clientX === undefined || clientY === undefined) return { ...v, zoom };
+      const px = clientX - cam.ox;
+      const py = clientY - cam.oy;
+      const k = zoom / v.zoom;
+      return { ...v, zoom, panX: px - (px - v.panX) * k, panY: py - (py - v.panY) * k };
+    });
+  }, []);
+  const zoomBy = useCallback((factor: number) => zoomAt(factor), [zoomAt]);
+
+  /** Frame one part of the board (top view, so the framing is exact). */
+  const focusOn = useCallback((id: string) => {
+    setFocus(id);
+    const target = FOCUS.find((f) => f.id === id);
+    const cam = camera();
+    if (!target || !cam) { setView(FLAT_VIEW); return; }
+    const [rx, ry, rw, rh] = target.box;
+    const scale = Math.min(cam.w / VIEW.w, cam.h / VIEW.h);
+    const offX = (cam.w - VIEW.w * scale) / 2;
+    const offY = (cam.h - VIEW.h * scale) / 2;
+    const lx = offX + (rx + rw / 2) * scale - cam.w * 0.5;
+    const ly = offY + (ry + rh / 2) * scale - cam.h * 0.55;
+    const zoom = Math.min(MAX_ZOOM, Math.max(1, 0.85 * Math.min(cam.w / (rw * scale), (cam.h - 50) / (rh * scale))));
+    // keep the framed part above the view toolbar that overlays the bottom of the stage
+    setView({ tilt: 0, yaw: 0, zoom, panX: -lx * zoom, panY: -ly * zoom - 24 });
+  }, []);
 
   const onWheel = (event: WheelEvent) => {
     if (!event.ctrlKey && !event.metaKey) return;
     event.preventDefault();
-    zoomBy(event.deltaY < 0 ? 1.1 : 1 / 1.1);
+    zoomAt(event.deltaY < 0 ? 1.15 : 1 / 1.15, event.clientX, event.clientY);
+  };
+
+  const onDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if ((event.target as Element).closest(".hit, .view-controls")) return;
+    zoomAt(event.shiftKey ? 1 / 2 : 2, event.clientX, event.clientY);
   };
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -237,6 +294,7 @@ export const Board = memo(function Board({ board, inputs, onToggleSwitch, onButt
     if (d.mode === "orbit") {
       setView({ ...d.view, yaw: Math.max(-25, Math.min(25, d.view.yaw + dx * 0.15)), tilt: Math.max(0, Math.min(40, d.view.tilt - dy * 0.15)) });
     } else {
+      setFocus("");
       setView({ ...d.view, panX: d.view.panX + dx, panY: d.view.panY + dy });
     }
   };
@@ -247,7 +305,7 @@ export const Board = memo(function Board({ board, inputs, onToggleSwitch, onButt
   const cell = MATRIX.size / 8;
 
   return (
-    <div className="board-stage" onWheel={onWheel} onPointerDown={onPointerDown} onPointerMove={onPointerMove}
+    <div className="board-stage" ref={stageRef} onWheel={onWheel} onDoubleClick={onDoubleClick} onPointerDown={onPointerDown} onPointerMove={onPointerMove}
       onPointerUp={endDrag} onPointerCancel={endDrag} onContextMenu={(e) => e.preventDefault()}>
       <div className="board-camera" style={{ transform }}>
         <svg className="board-svg" viewBox={`0 0 ${VIEW.w} ${VIEW.h}`} preserveAspectRatio="xMidYMid meet" aria-label="Virtuelna LPRS1 MAX1000 Shield ploča">
@@ -426,35 +484,65 @@ export const Board = memo(function Board({ board, inputs, onToggleSwitch, onButt
         </svg>
       </div>
       <div className="view-controls" role="toolbar" aria-label="Pogled na ploču">
+        <select className="focus-select" value={focus} onChange={(e) => focusOn(e.target.value)} aria-label="Fokus na deo ploče" title="Uvećaj jedan deo ploče (dupli klik na ploču uvećava to mesto, Shift + dupli klik umanjuje)">
+          <option value="">Cela ploča</option>
+          {FOCUS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+        </select>
+        <span className="sep" />
         <button className="icon-btn" onClick={() => zoomBy(1 / 1.15)} title="Udalji (Ctrl + točkić)" aria-label="Udalji"><MagnifyingGlassMinus /></button>
         <span className="zoom-readout">{Math.round(view.zoom * 100)}%</span>
         <button className="icon-btn" onClick={() => zoomBy(1.15)} title="Približi (Ctrl + točkić)" aria-label="Približi"><MagnifyingGlassPlus /></button>
         <span className="sep" />
         <button className={`icon-btn ${view.tilt === 0 && view.yaw === 0 ? "active" : ""}`} onClick={() => setView((v) => ({ ...v, tilt: 0, yaw: 0 }))} title="Pogled odozgo" aria-label="Pogled odozgo"><Square /></button>
         <button className={`icon-btn ${view.tilt > 0 ? "active" : ""}`} onClick={() => setView((v) => ({ ...v, tilt: 22, yaw: -6 }))} title="Nagnut 3D pogled (Alt + prevlačenje za rotaciju)" aria-label="Nagnut pogled"><Cube /></button>
-        <button className="text-btn" onClick={() => setView(view.tilt === 0 && view.zoom === 1 ? FLAT_VIEW : DEFAULT_VIEW)} title="Vrati podrazumevani pogled"><ArrowCounterClockwise /> Reset view</button>
+        <button className="text-btn" onClick={() => { setFocus(""); setView(view.tilt === 0 && view.zoom === 1 ? FLAT_VIEW : DEFAULT_VIEW); }} title="Vrati podrazumevani pogled"><ArrowCounterClockwise /> Reset view</button>
       </div>
     </div>
   );
 });
 
-function PinLabels() {
-  const tags: Array<[number, number, string]> = [
-    [DIGITS.x + 2 * (DIGITS.w + DIGITS.gap) + 4, DIGITS.y - 6, "seg a–dp: H8 K10 H5 H4 J1 J2 L12 J12"],
-    [MATRIX.x + 6, MATRIX.y - 6, "red J13 K11 K12 · boja J10 H10"],
-    [SWITCHES.x, SWITCHES.y - 20, "SW7…SW0: K1 K2 N2 N3 M1 M2 L3 M3"],
-    [MODULE.x + 150, MODULE.y + MODULE.h + 14, "LED7…0: D8 C10 C9 B10 A10 A11 A9 A8"],
-    [426, 500, "UP E1 · LEFT D1 · CENTER C2 · RIGHT E3 · DOWN C1 · RESET F1"],
-    [392, 346, "R H13 · Y E4 · G B1"],
-  ];
+/** LPRS1 pin of every board part, drawn next to the part itself (from the course pin table). */
+const SWITCH_PINS = ["M3", "L3", "M2", "M1", "N3", "N2", "K2", "K1"]; // SW0..SW7
+const LED_PINS = ["A8", "A9", "A11", "A10", "B10", "C9", "C10", "D8"]; // LED0..LED7
+const COLUMN_PINS = ["H8", "K10", "H5", "H4", "J1", "J2", "L12", "J12"]; // column 0..7 = segment a..dp
+const BUTTON_PINS: Record<ButtonName, string> = { up: "E1", down: "C1", left: "D1", right: "E3", center: "C2", reset: "F1", user: "E6" };
+const TRAFFIC_PINS = { red: "H13", yellow: "E4", green: "B1" };
+
+function PinTag({ x, y, text, anchor = "middle", rotate = false }: { x: number; y: number; text: string; anchor?: "start" | "middle" | "end"; rotate?: boolean }) {
+  const width = text.length * 4.05 + 6;
+  const left = anchor === "middle" ? -width / 2 : anchor === "end" ? -width : 0;
   return (
-    <g className="pin-tags" aria-hidden="true">
-      {tags.map(([x, y, text]) => (
-        <g key={text}>
-          <rect x={x - 3} y={y - 8} width={text.length * 4.1 + 6} height="11" rx="2" />
-          <text x={x} y={y}>{text}</text>
-        </g>
-      ))}
+    <g transform={`translate(${x} ${y})${rotate ? " rotate(-90)" : ""}`}>
+      <rect x={left} y={-5.5} width={width} height={11} rx={2.5} />
+      <text x={left + width / 2} y={0.4} textAnchor="middle" dominantBaseline="middle">{text}</text>
     </g>
   );
 }
+
+function PinLabels() {
+  const cell = MATRIX.size / 8;
+  return (
+    <g className="pin-tags" aria-hidden="true">
+      {/* switches: above each switch (below them are the SW labels and the UP button) */}
+      {SWITCH_PINS.map((pin, bit) => (
+        <PinTag key={`sw${bit}`} x={SWITCHES.x + (7 - bit) * SWITCHES.pitch + SWITCHES.w / 2} y={SWITCHES.y - 25} text={pin} />
+      ))}
+      {/* push buttons: right of each button */}
+      {BUTTONS.map((b) => <PinTag key={b.name} x={b.x + 23} y={b.y - 14} text={BUTTON_PINS[b.name]} anchor="start" />)}
+      {/* MAX1000 user LEDs: above each LED, rotated so neighbours do not overlap */}
+      {LED_PINS.map((pin, bit) => (
+        <PinTag key={`led${bit}`} x={MODULE.x + 214 + (7 - bit) * 13} y={MODULE.y + MODULE.h - 40} text={pin} rotate />
+      ))}
+      <PinTag x={MODULE.x + 150} y={MODULE.y + MODULE.h - 14} text="USER E6 · takt H6" />
+      {/* matrix columns = 7-segment segments a..dp (same active-low lines) */}
+      {COLUMN_PINS.map((pin, c) => (
+        <PinTag key={`col${c}`} x={MATRIX.x + cell * (c + 0.5)} y={MATRIX.y + 7} text={pin} />
+      ))}
+      <PinTag x={DIGITS.x + 4} y={DIGITS.y - 24} anchor="start" text="segmenti a…dp = kolone 0…7 (aktivni na 0)" />
+      <PinTag x={DIGITS.x + 4} y={DIGITS.y - 11} anchor="start" text="red/cifra J13 K11 K12 · boja/7-seg J10 H10" />
+      {/* traffic light */}
+      {TRAFFIC.map((light) => <PinTag key={light.key} x={428} y={light.y} text={TRAFFIC_PINS[light.key]} anchor="start" />)}
+    </g>
+  );
+}
+

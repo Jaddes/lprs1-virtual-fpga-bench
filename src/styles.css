@@ -147,8 +147,10 @@ kbd { font: 500 11px var(--font-mono); padding: 1px 5px; border: 1px solid var(-
 .board-svg .hit:focus-visible .focus-ring { stroke: var(--accent); }
 .board-svg .hit:hover .focus-ring { stroke: rgba(63, 224, 197, 0.45); }
 .board-svg .knob { transition: y 0.12s ease-out; }
-.board-svg .pin-tags rect { fill: rgba(9, 12, 14, 0.82); stroke: rgba(63, 224, 197, 0.6); stroke-width: 0.6; }
-.board-svg .pin-tags text { fill: #c9f6ee; font: 500 6.6px var(--font-mono); }
+.board-svg .pin-tags { pointer-events: none; }
+.board-svg .pin-tags rect { fill: rgba(9, 12, 14, 0.88); stroke: rgba(63, 224, 197, 0.7); stroke-width: 0.6; }
+.board-svg .pin-tags text { fill: #d8fbf4; font: 600 6.8px var(--font-mono); }
+.focus-select { height: 30px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--bg-sunken); color: var(--text); font: 13px var(--font-ui); }
 .view-controls { position: absolute; left: 10px; bottom: 10px; z-index: 3; display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: var(--radius-m); background: rgba(22, 27, 30, 0.92); backdrop-filter: blur(6px); }
 .view-controls .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
 .zoom-readout { min-width: 44px; text-align: center; font: 500 12px var(--font-mono); color: var(--text-2); font-variant-numeric: tabular-nums; }
