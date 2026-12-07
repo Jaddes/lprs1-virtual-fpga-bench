@@ -34,9 +34,11 @@ end;"""
         assert result["ok"], result
         inputs = {"switches": [False] * 8, "buttons": {"left": True, "right": False, "center": False, "up": False, "down": False, "reset": False}}
         state = session.simulate(5, inputs)
-        assert state["board"]["cycle"] >= 8
-        assert state["waveforms"], "VCD waveform nije parsiran"
-        print("SMOKE_OK", state["board"]["cycle"], len(state["waveforms"]), state["board"]["leds"])
+        assert state["board"]["cycle"] == 8, state["board"]["cycle"]
+        # 3 power-on cycles (reset held 2) + 5 counting cycles -> counter = 5 -> LED0 and LED2 lit.
+        assert state["board"]["leds"] == [True, False, True, False, False, False, False, False], state["board"]["leds"]
+        assert state["waveDelta"], "VCD waveform nije parsiran"
+        print("SMOKE_OK", state["board"]["cycle"], len(state["waveDelta"]), state["board"]["leds"])
     finally:
         session.close()
 

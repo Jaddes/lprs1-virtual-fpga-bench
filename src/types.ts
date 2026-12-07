@@ -1,34 +1,72 @@
+export type ButtonName = "up" | "down" | "left" | "right" | "center" | "reset" | "user";
+
+/** switches[bit] is SW<bit>; buttons are true while pressed. */
 export type InputState = {
   switches: boolean[];
-  buttons: Record<string, boolean>;
+  buttons: Record<ButtonName, boolean>;
 };
 
 export type BoardState = {
+  /** leds[bit] is LED<bit> (o_led(bit)). */
   leds: boolean[];
-  matrix: string[][];
+  /** matrix[row][col] is an RGB bit mask: 1 = red, 2 = green, 4 = blue. */
+  matrix: number[][];
+  /** sevenSegment[digit] — digit 0 is the rightmost display; segments a,b,c,d,e,f,g,dp. */
   sevenSegment: boolean[][];
   traffic: { red: boolean; yellow: boolean; green: boolean };
+  mux: { select: number | null; row: number | null };
   raw: Record<string, string>;
   cycle: number;
   timeNs: number;
 };
 
-export type WaveSignal = {
+export type WaveSignalDef = {
+  id: string;
   name: string;
   width: number;
-  events: Array<{ t: number; v: string }>;
+  kind: string;
+  group: "port" | "internal" | "fsm";
+  enum?: string[];
+};
+
+export type Diagnostic = {
+  file: string;
+  line: number | null;
+  column: number | null;
+  severity: "error" | "warning" | "note";
+  message: string;
+};
+
+export type PinRow = {
+  port: string;
+  direction: string;
+  pin: string | null;
+  endpoint: string | null;
+  component: string | null;
 };
 
 export type ProjectFile = { name: string; content: string };
 
 export type ServerMessage = {
-  type: string;
+  type: "health" | "compiled" | "state" | "error";
+  request?: string;
+  seq?: number;
   ok?: boolean;
-  message?: string;
+  sessionId?: string;
+  top?: string;
   logs?: string[];
   errors?: string[];
+  diagnostics?: Diagnostic[];
   board?: BoardState;
-  waveforms?: WaveSignal[];
-  ports?: Array<{ name: string; direction: string; type: string; mapping?: string }>;
+  waveSignals?: WaveSignalDef[];
+  waveDelta?: Record<string, Array<[number, string]>>;
+  simTimeFs?: number;
+  elapsedMs?: number;
+  restarted?: boolean;
+  ports?: Array<{ name: string; direction: string; type: string; supported: boolean }>;
+  pinMap?: PinRow[];
+  entities?: string[];
   toolchain?: { ghdl: string; version: string };
 };
+
+export type LogLine = { id: number; text: string; level: "info" | "error" | "warning" | "sim" };
