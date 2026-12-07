@@ -39,6 +39,10 @@ IN_ENDPOINTS = [f"i_sw[{i}]" for i in range(8)] + [
 MAX_WAVE_WIDTH = 64
 MAX_NETLIST_BYTES = 8_000_000
 COMB_PART_LINES = 400
+# Designs with more combinational nodes than this use activity-driven evaluation: a node is
+# recomputed only when one of its inputs changed, a register block only when its inputs changed.
+ACTIVITY_NODES = 300
+ACTIVITY_PART_GROUPS = 48  # groups per comb part; a part with no dirty group is skipped with one check
 
 
 class FastSimError(Exception):
@@ -1420,27 +1424,89 @@ def generate(design: Design, ports: list[Port], qsf: dict[str, str], clock_port:
                 out += gen.stmt(item.node, None, indent)
         return out
 
+    # ---------------------------------------------------------------- activity bookkeeping
+    seq_info = []
+    for _events, stmt in design.seq:
+        targets_b: set[str] = set()
+        reads_b: set[str] = set()
+        _stmt_targets(stmt, targets_b, reads_b)
+        seq_info.append(reads_b)
+    activity = len(comb) > ACTIVITY_NODES
+    group_targets = [set().union(*(n.targets for n in group)) for group, _loop in groups]
+    group_reads = [set().union(*(n.reads for n in group)) for group, _loop in groups]
+    readers_g: dict[str, list[int]] = {}
+    for g, reads_g in enumerate(group_reads):
+        for net in reads_g:
+            if net not in group_targets[g]:
+                readers_g.setdefault(net, []).append(g)
+    readers_b: dict[str, list[int]] = {}
+    for b, reads_b in enumerate(seq_info):
+        for net in reads_b:
+            readers_b.setdefault(net, []).append(b)
+
+    def mark(net: str) -> str:
+        groups_hit = readers_g.get(net, [])
+        parts_hit = sorted({g // ACTIVITY_PART_GROUPS for g in groups_hit})
+        return " ".join(
+            [f"DG[{g}] = 1;" for g in groups_hit]
+            + [f"DP[{part}] = 1;" for part in parts_hit]
+            + [f"DB[{b}] = 1;" for b in readers_b.get(net, [])]
+        )
+
+    def changed_then_mark(net: str, before: list[str], indent: str) -> list[str]:
+        marks = mark(net)
+        if not marks:
+            return []
+        test = " || ".join(f"{v} !== {o}" for v, o in zip(gen.vars[net], before))
+        return [f"{indent}if ({test}) {{ {marks} }}"]
+
+    if activity:
+        lines.append(f"const DG = new Uint8Array({max(1, len(groups))}).fill(1), DB = new Uint8Array({max(1, len(design.seq))}).fill(1);")
+        lines.append(f"const DP = new Uint8Array({max(1, (len(groups) + ACTIVITY_PART_GROUPS - 1) // ACTIVITY_PART_GROUPS)}).fill(1);")
+
     # V8 only optimises functions up to a bytecode size limit, so long netlists are split into
     # several comb parts (a loop group always stays inside one part).
     parts: list[list[str]] = [[]]
     loops = 0
-    for group, loop in groups:
+    for g, (group, loop) in enumerate(groups):
         block: list[str] = []
+        ind = "    " if activity else "  "
         if not loop:
             for node in group:
-                block += node_lines(node, "  ")
+                block += node_lines(node, ind)
         else:
             loops += 1
             watched = [v for node in group for t in sorted(node.targets) for v in gen.vars[t]]
-            block.append("  for (let it = 0; ; it++) {")
-            block += [f"    const o{i} = {v};" for i, v in enumerate(watched)]
+            block.append(f"{ind}for (let it = 0; ; it++) {{")
+            block += [f"{ind}  const o{i} = {v};" for i, v in enumerate(watched)]
             for node in group:
-                block += node_lines(node, "    ")
+                block += node_lines(node, ind + "  ")
             same = " && ".join(f"{v} === o{i}" for i, v in enumerate(watched))
-            block.append(f"    if ({same}) break;")
-            block.append('    if (it > 64) throw new Error("Kombinaciona petlja osciluje.");')
-            block.append("  }")
-        if parts[-1] and len(parts[-1]) + len(block) > COMB_PART_LINES:
+            block.append(f"{ind}  if ({same}) break;")
+            block.append(f'{ind}  if (it > 64) throw new Error("Kombinaciona petlja osciluje.");')
+            block.append(f"{ind}}}")
+        if activity:
+            outs = sorted(group_targets[g])
+            saved: dict[str, list[str]] = {}
+            pre: list[str] = []
+            counter = 0
+            for net in outs:
+                if not mark(net):
+                    continue
+                names = []
+                for v in gen.vars[net]:
+                    names.append(f"q{counter}")
+                    pre.append(f"    const q{counter} = {v};")
+                    counter += 1
+                saved[net] = names
+            post: list[str] = []
+            for net, names in saved.items():
+                post += changed_then_mark(net, names, "    ")
+            block = [f"  if (DG[{g}] !== 0) {{", f"    DG[{g}] = 0;", *pre, *block, *post, "  }"]
+        if activity:
+            while len(parts) <= g // ACTIVITY_PART_GROUPS:
+                parts.append([])
+        elif parts[-1] and len(parts[-1]) + len(block) > COMB_PART_LINES:
             parts.append([])
         parts[-1] += block
     for index, part in enumerate(parts):
@@ -1448,7 +1514,10 @@ def generate(design: Design, ports: list[Port], qsf: dict[str, str], clock_port:
         lines += part
         lines.append("}")
     lines.append("function comb() {")
-    lines += [f"  comb{index}();" for index in range(len(parts))]
+    if activity:
+        lines += [f"  if (DP[{index}] !== 0) {{ DP[{index}] = 0; comb{index}(); }}" for index in range(len(parts))]
+    else:
+        lines += [f"  comb{index}();" for index in range(len(parts))]
     lines.append("}")
 
     # ---------------------------------------------------------------- sequential blocks
@@ -1490,8 +1559,18 @@ def generate(design: Design, ports: list[Port], qsf: dict[str, str], clock_port:
         return out
 
     def commit(index: int) -> list[str]:
-        out = [f"  {v} = {t};" for target in blocks[index][2] for v, t in zip(gen.vars[target], nb[target])]
+        if activity:
+            out = []
+            for target in blocks[index][2]:
+                pairs = list(zip(gen.vars[target], nb[target]))
+                test = " || ".join(f"{v} !== {t}" for v, t in pairs)
+                copy = " ".join(f"{v} = {t};" for v, t in pairs)
+                out.append(f"  if ({test}) {{ {copy} {mark(target)} }}")
+        else:
+            out = [f"  {v} = {t};" for target in blocks[index][2] for v, t in zip(gen.vars[target], nb[target])]
         for name in blocks[index][3]:
+            if activity and mark(name):
+                out.append(f"  if (mwN_{gen.mems[name][0]} > 0) {{ {mark(name)} }}")
             array, width, _low, depth = gen.mems[name]
             count = _chunks(width)
             out.append(f"  for (let w = 0; w < mwN_{array}; w++) {{")
@@ -1529,8 +1608,12 @@ def generate(design: Design, ports: list[Port], qsf: dict[str, str], clock_port:
         lines.append("    let fired = false;")
         for index, (evs, _stmt, _targets, _mems) in enumerate(blocks):
             cond = " || ".join(f"{'r' if edge == 'posedge' else 'f'}_{edge_prev[net]}" for edge, net in evs)
-            lines.append(f"    const b{index} = {cond};")
-            lines.append(f"    if (b{index}) {{ seq{index}(); fired = true; }}")
+            if activity:
+                lines.append(f"    const b{index} = ({cond}) && DB[{index}] !== 0;")
+                lines.append(f"    if (b{index}) {{ DB[{index}] = 0; seq{index}(); fired = true; }}")
+            else:
+                lines.append(f"    const b{index} = {cond};")
+                lines.append(f"    if (b{index}) {{ seq{index}(); fired = true; }}")
         lines.append("    if (!fired) return;")
         for index in range(len(blocks)):
             lines.append(f"    if (b{index}) commit{index}();")
@@ -1560,7 +1643,11 @@ def generate(design: Design, ports: list[Port], qsf: dict[str, str], clock_port:
             chunk_terms = [b for b in bits if k == 0] if width <= 32 else []
             if width > 32:
                 raise FastSimError("Ulazni port širi od 32 bita nije podržan.")
-            input_lines.append(f"  {var} = {('(' + ' | '.join(chunk_terms) + ') >>> 0') if chunk_terms else '0'};")
+            value = ('(' + ' | '.join(chunk_terms) + ') >>> 0') if chunk_terms else '0'
+            if activity:
+                input_lines.append(f"  {{ const v = {value}; if (v !== {var}) {{ {var} = v; {mark(name)} }} }}")
+            else:
+                input_lines.append(f"  {var} = {value};")
     lines.append("function setInputs(w) {")
     lines += input_lines
     lines.append("}")
@@ -1632,7 +1719,11 @@ def generate(design: Design, ports: list[Port], qsf: dict[str, str], clock_port:
     lines.append("}")
 
     lines.append("function cycleGeneral() {")
-    if clock_var:
+    if clock_var and activity:
+        clock_mark = mark(clock_net)
+        lines.append(f"  if ({clock_var} !== 0) {{ {clock_var} = 0; {clock_mark} }} settle();")
+        lines.append(f"  {clock_var} = 1; {clock_mark} settle();")
+    elif clock_var:
         lines.append(f"  {clock_var} = 0; settle(); {clock_var} = 1; settle();")
     else:
         lines.append("  settle();")
@@ -1640,10 +1731,17 @@ def generate(design: Design, ports: list[Port], qsf: dict[str, str], clock_port:
 
     clk_blocks = [i for i, (evs, _s, _t, _m) in enumerate(blocks) if any(net == clock_net and edge == "posedge" for edge, net in evs)]
     lines.append("function cycleFast() {")
-    for index in clk_blocks:
-        lines.append(f"  seq{index}();")
-    for index in clk_blocks:
-        lines.append(f"  commit{index}();")
+    if activity:
+        for index in clk_blocks:
+            lines.append(f"  const r{index} = DB[{index}] !== 0;")
+            lines.append(f"  if (r{index}) {{ DB[{index}] = 0; seq{index}(); }}")
+        for index in clk_blocks:
+            lines.append(f"  if (r{index}) commit{index}();")
+    else:
+        for index in clk_blocks:
+            lines.append(f"  seq{index}();")
+        for index in clk_blocks:
+            lines.append(f"  commit{index}();")
     lines.append("  comb();")
     lines.append("}")
     cycle_fn = "cycleFast" if fast_path else "cycleGeneral"
@@ -1667,6 +1765,8 @@ def generate(design: Design, ports: list[Port], qsf: dict[str, str], clock_port:
         lines.append(f"  {clock_var} = 0;")
     for prev in edge_prev.values():
         lines.append(f"  {prev} = 0;")
+    if activity:
+        lines.append("  DG.fill(1); DB.fill(1); DP.fill(1);")
     lines.append("  comb();")
     for net, prev in edge_prev.items():
         lines.append(f"  {prev} = {bit0(net)};")
@@ -1702,6 +1802,7 @@ def generate(design: Design, ports: list[Port], qsf: dict[str, str], clock_port:
         "registers": sum(design.nets[t] for t in reg_targets),
         "combNodes": sum(len(n.node) for n in comb),
         "combLoops": loops,
+        "activity": activity,
         "blocks": len(blocks),
     }
     return FastModel(code, wave_defs, info)

@@ -305,6 +305,16 @@ class FastEquivalenceTests(Equivalence, unittest.TestCase):
 
 
 @unittest.skipUnless(NODE, "Node.js nije instaliran")
+class FastActivityEquivalenceTests(FastEquivalenceTests):
+    """Same designs with activity-driven evaluation forced on (normally only for large designs)."""
+
+    def setUp(self) -> None:
+        original = fastsim.ACTIVITY_NODES
+        fastsim.ACTIVITY_NODES = 0
+        self.addCleanup(setattr, fastsim, "ACTIVITY_NODES", original)
+
+
+@unittest.skipUnless(NODE, "Node.js nije instaliran")
 class FastEngineTests(unittest.TestCase):
     def compile(self, files: list[dict[str, str]]) -> dict[str, Any]:
         session = SimulationSession()
