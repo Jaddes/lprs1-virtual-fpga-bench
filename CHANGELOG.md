@@ -40,7 +40,7 @@
 Ograničenje: ubrzanje zavisi od toga koliko se logike menja po taktu; dok CPU aktivno
 izvršava instrukcije, menja se veći deo kola i brzina je manja.
 
-## 2026-12-07 — Brzi engine: simulacija u realnom vremenu (12 MHz)
+## 2026-12-07 - Brzi engine: simulacija u realnom vremenu (12 MHz)
 
 Commitovi: `f4264b5`, `150a718`, `34a2874`.
 
