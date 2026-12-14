@@ -26,5 +26,4 @@ npm-debug.log*
 Thumbs.db
 .env
 .env.*
-.claude/
 .playwright-mcp/

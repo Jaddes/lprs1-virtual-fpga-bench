@@ -9,9 +9,8 @@
     "dev:full": "python dev.py",
     "api": ".venv\\Scripts\\python.exe -m uvicorn server.main:app --host 127.0.0.1 --port 8000",
     "typecheck": "tsc --noEmit",
-    "build": "vite build && node scripts/prepare-sites-build.mjs",
+    "build": "vite build",
     "preview": "vite preview",
-    "test:sites": "node --test tests/sites-worker.test.mjs",
     "test:backend": ".venv\\Scripts\\python.exe -m unittest discover -s tests -p \"test_*.py\" -v",
     "test:smoke": ".venv\\Scripts\\python.exe tests/smoke_backend.py",
     "test:e2e": "node tests/e2e.mjs"

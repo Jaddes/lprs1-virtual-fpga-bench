@@ -1,48 +1,117 @@
-# Acknowledgements and sources
+# Izvori, licence i otvorene pretpostavke
 
-Ovaj dokument razdvaja **primarne tehničke izvore**, **konceptualne reference** i **softverske zavisnosti** korišćene tokom razvoja projekta LPRS1 Virtual FPGA Bench.
+Ovaj dokument navodi odakle potiču tehnički podaci korišćeni u projektu. Takođe razdvaja izvore, razvojne alate i projekte koji su služili samo kao inspiracija.
 
-## Primarni izvori za LPRS1 platformu
+## Zvanični i primarni izvori
 
-- Fotografija `docs/reference/lprs1-board-photo.jpg`, koju je napravio vlasnik repozitorijuma, korišćena je za geometriju, proporcije i raspored komponenti. Aplikacija je ne koristi kao teksturu niti je prikazuje korisniku.
-- `LPRS1-FPGA_pins.pdf` je zvanična tabela pinova korišćena za proveru FPGA pin profila. PDF nije uključen u repozitorijum; prepisana mapa je u `README.md` i `server/board.py`.
-- Materijali laboratorijskih vežbi, naročito Lab 5, korišćeni su za multipleksiranje sedmosegmentnih displeja, redosled cifara i podrazumevano pull-up ponašanje.
-- Korisnikovi VHDL, QSF, QPF i SDC Quartus projekti korišćeni su kao realni testni slučajevi za učitavanje projekata i mapiranje portova po fizičkim pinovima.
+### Fotografija ploče
 
-## Napomena o RGB matrici
+`docs/reference/lprs1-board-photo.jpg` je fotografija fizičke LPRS1 MAX1000 Shield v1.0 ploče. Napravio ju je vlasnik repozitorijuma.
 
-Tokom razvoja je zatražena zvanična dokumentacija koja bi jednoznačno opisala fizičku orijentaciju redova/kolona i vezu vrednosti selektora sa kanalima R/G/B. Takav dokument nije bio dostupan među dostavljenim i pregledanim materijalima.
+Fotografija je korišćena za položaj i proporcije komponenti. Aplikacija je ne prikazuje kao teksturu. Virtuelna ploča je nacrtana kao programski SVG u `src/board/Board.tsx`.
 
-Zbog toga su sledeće stavke eksplicitne pretpostavke trenutne implementacije:
+### Tabela FPGA pinova
 
-- red 0 je gore, a kolona 0 levo;
-- vrednosti selektora `00`, `01` i `10` tumače se kao R, G i B;
-- vrednost `11` bira sedmosegmentne displeje, u skladu sa materijalom Lab 5;
-- `o_n_col_or_7segm` je active-low, prema nazivu signala i zajedničkoj pin tabeli.
+`LPRS1-FPGA_pins.pdf` je zvanični izvor za pin profil. PDF nije uključen u repozitorijum.
 
-Pretpostavke su izolovane u `server/board.py` i mogu se promeniti kada zvanična šema ili dokumentacija matrice postane dostupna. Ovo ograničenje ne utiče na GHDL izvršavanje VHDL koda, već samo na vizuelno tumačenje multipleksiranih izlaza.
+Prepisana mapa nalazi se u:
 
-## Konceptualne reference
+- `server/board.py`;
+- glavnom `README.md` fajlu;
+- oznakama pinova u `src/board/Board.tsx`.
 
-Ovaj repozitorijum nije Git fork navedenih projekata, ne čuva njihovu Git istoriju i ne sadrži ih kao vendored kod ili submodule. Projekti su korišćeni za poređenje arhitekture, funkcionalnosti i edukativnog UX-a:
+Mapa je ručno upoređena sa PDF dokumentom.
 
-- [fpga-sim](https://github.com/adamatieh007/fpga-sim), Adam Atieh — lokalna web-aplikacija koja povezuje editor, virtuelnu DE2-115 ploču, WebSocket backend, GHDL/Icarus i waveform prikaz. To je najbliža konceptualna referenca za tok browser ↔ simulator ↔ virtuelna ploča.
-- [HDLBoard](https://github.com/rlangoy/HDLBoard), Richard Langøy — edukativni simulator sa realnim GHDL/Icarus izvršavanjem, interaktivnim pločama i waveform prikazom. Projekat je objavljen pod GPL-2.0 licencom.
-- [fpga-board-sim](https://github.com/Machai-Kydoimos/fpga-board-sim) — referenca za interaktivne virtuelne FPGA ploče, GHDL/NVC simulaciju i širu podršku za definicije ploča.
-- [Kmila](https://kmila.com.mx/en/demo) — referenca za objedinjeni editor, simulaciju, interaktivne talasne oblike i vizuelni runtime u pregledaču.
+### Materijali laboratorijskih vežbi
 
-LPRS1 Virtual FPGA Bench je posebna implementacija usmerena na LPRS1 MAX1000 Shield, njen pin profil, RGB/7-segment multipleksiranje, semafor i tok laboratorijskih vežbi.
+Materijali za LPRS1, posebno Lab 5, korišćeni su za tumačenje multipleksa sedmosegmentnih displeja. Iz njih potiču redosled cifara i izbor režima `11`.
 
-## Glavni alati i biblioteke
+VHDL, QSF, QPF i SDC fajlovi laboratorijskih projekata korišćeni su kao testni slučajevi. Oni nisu uključeni u javni repozitorijum osim malih primera u folderu `examples`.
 
-- [GHDL](https://github.com/ghdl/ghdl) — analiza, elaboracija i izvršavanje VHDL-a; pokreće se kao spoljašnji lokalni proces i nije uključen u repozitorijum.
-- [React](https://react.dev/), [TypeScript](https://www.typescriptlang.org/) i [Vite](https://vite.dev/) — korisnički interfejs i build sistem.
-- [FastAPI](https://fastapi.tiangolo.com/) i Uvicorn — lokalni Python HTTP/WebSocket backend.
-- [Playwright](https://playwright.dev/) core — automatizovani browser E2E testovi sa lokalno instaliranim Edge/Chrome pregledačem.
-- [Phosphor Icons](https://phosphoricons.com/) — UI ikone.
+## Otvoreno pitanje RGB matrice
 
-Zavisnosti se instaliraju preko npm/pip upravljača paketa i zadržavaju sopstvene licence. Njihove verzije su navedene u `package-lock.json`, `requirements.txt` i `requirements-dev.txt`.
+Među dostupnim materijalima nije pronađena šema koja nedvosmisleno određuje fizičku orijentaciju matrice i redosled R/G/B kanala.
 
-## Licenca ovog projekta
+Trenutna implementacija koristi sledeće pretpostavke:
 
-Originalni kod i dokumentacija ovog repozitorijuma objavljeni su pod [MIT licencom](LICENSE). MIT licenca dozvoljava korišćenje, izmenu i distribuciju uz zadržavanje copyright i licencnog obaveštenja. Ne menja niti preuzima licence spoljašnjih alata i referentnih projekata navedenih iznad.
+- red 0 je gore;
+- kolona 0 je levo;
+- `00`, `01` i `10` predstavljaju crveni, zeleni i plavi kanal;
+- `11` bira sedmosegmentne displeje;
+- `o_n_col_or_7segm` je active-low izlaz.
+
+Ove pretpostavke utiču samo na vizuelno tumačenje izlaza. Ne menjaju izvršavanje VHDL dizajna.
+
+Logika je izdvojena u `server/board.py` i `src/fast/decoder.ts`. Može da se ispravi kada bude dostupna zvanična šema.
+
+## Projekti korišćeni za poređenje
+
+Sledeći projekti su pregledani zbog ideja o organizaciji interfejsa i toku simulacije. Kod iz njih nije kopiran niti uključen kao submodule.
+
+### fpga-sim
+
+[fpga-sim](https://github.com/adamatieh007/fpga-sim), autora Adama Atieha, povezuje editor, virtuelnu DE2-115 ploču, simulator i waveform prikaz.
+
+Bio je koristan kao primer toka između browsera i lokalnog simulatora.
+
+### HDLBoard
+
+[HDLBoard](https://github.com/rlangoy/HDLBoard), autora Richarda Langøya, koristi GHDL ili Icarus i interaktivne virtuelne ploče. Projekat je objavljen pod GPL-2.0 licencom.
+
+Služio je za poređenje obrazovnog pristupa, ne kao izvor koda.
+
+### fpga-board-sim
+
+[fpga-board-sim](https://github.com/Machai-Kydoimos/fpga-board-sim) je pregledan zbog podrške za više ploča i lokalnu HDL simulaciju.
+
+### Kmila
+
+[Kmila](https://kmila.com.mx/en/demo) je pregledana zbog načina na koji objedinjuje editor, talasne oblike i vizuelni prikaz hardvera.
+
+## Alati i biblioteke
+
+### GHDL
+
+[GHDL](https://github.com/ghdl/ghdl) analizira, elaborira, sintetiše i izvršava VHDL. Pokreće se kao lokalni program i nije uključen u repozitorijum.
+
+### Frontend
+
+[React](https://react.dev/) prikazuje interfejs. [TypeScript](https://www.typescriptlang.org/) proverava tipove, a [Vite](https://vite.dev/) služi za razvoj i produkcioni build.
+
+[Phosphor Icons](https://phosphoricons.com/) obezbeđuje ikone u interfejsu.
+
+### Backend
+
+[FastAPI](https://fastapi.tiangolo.com/) i Uvicorn obezbeđuju lokalni HTTP i WebSocket server.
+
+### Browser testovi
+
+[Playwright](https://playwright.dev/) core upravlja lokalno instaliranim Edge ili Chrome browserom tokom E2E testa.
+
+Tačne verzije npm paketa nalaze se u `package-lock.json`. Python zavisnosti su navedene u `requirements.txt` i `requirements-dev.txt`.
+
+## Upotreba AI alata
+
+AI coding alati korišćeni su tokom implementacije i dokumentovanja projekta.
+
+Pomagali su pri:
+
+- predlozima implementacije;
+- refaktorisanju;
+- traženju uzroka grešaka;
+- pisanju delova testova;
+- pripremi nacrta dokumentacije.
+
+AI izlaz nije korišćen kao tehnički dokaz. Podaci o pinovima i ponašanju ploče proveravani su prema dostupnim materijalima. Tvrdnje o izvršavanju proveravane su kodom i testovima.
+
+Repozitorijum nema potpunu arhivu svih razgovora sa AI alatima. Zbog toga ne navodi izmišljeni procenat ljudskog i AI doprinosa po linijama koda.
+
+Detaljnije objašnjenje procesa nalazi se u dokumentu [Poreklo projekta, razvoj i autorstvo](docs/PROJECT_AND_AUTHORSHIP.md).
+
+## Licenca
+
+Kod i dokumentacija ovog repozitorijuma objavljeni su pod [MIT licencom](LICENSE), © 2026 Boris Lahos.
+
+Zavisnosti zadržavaju sopstvene licence. Isto važi za projekte navedene kao konceptualne reference.
+
+MIT licenca opisuje uslove korišćenja ovog repozitorijuma. Ne znači da biblioteke, dokumentacija ili razvojni alati postaju deo iste licence.
