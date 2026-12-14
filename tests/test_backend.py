@@ -104,6 +104,41 @@ begin
 end;
 """
 
+COUNTER = HEADER + """
+entity Brojac is port(
+  iRST : in std_logic;
+  iCLK : in std_logic;
+  iEN  : in std_logic;
+  oCNT : out std_logic_vector(7 downto 0));
+end entity;
+architecture Behavioral of Brojac is
+  signal sCNT : unsigned(7 downto 0) := (others => '0');
+begin
+  process(iRST, iCLK) begin
+    if iRST = '1' then
+      sCNT <= (others => '0');
+    elsif rising_edge(iCLK) then
+      if iEN = '1' then sCNT <= sCNT + 1; end if;
+    end if;
+  end process;
+  oCNT <= std_logic_vector(sCNT);
+end Behavioral;
+"""
+
+COUNTER_QSF = """set_global_assignment -name TOP_LEVEL_ENTITY Brojac
+set_location_assignment PIN_H6 -to iCLK
+set_location_assignment PIN_C2 -to iEN
+set_location_assignment PIN_F1 -to iRST
+set_location_assignment PIN_D8 -to oCNT[7]
+set_location_assignment PIN_C10 -to oCNT[6]
+set_location_assignment PIN_C9 -to oCNT[5]
+set_location_assignment PIN_B10 -to oCNT[4]
+set_location_assignment PIN_A10 -to oCNT[3]
+set_location_assignment PIN_A11 -to oCNT[2]
+set_location_assignment PIN_A9 -to oCNT[1]
+set_location_assignment PIN_A8 -to oCNT[0]
+"""
+
 
 class BackendTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -171,6 +206,52 @@ class BackendTests(unittest.TestCase):
                                        "files": [{"name": "d.vhd", "content": vhdl}, {"name": "d.qsf", "content": qsf}]})
         self.assertTrue(result["board"]["leds"][7])
         self.assertTrue(self.session.restart(inputs(0b0000_0001))["board"]["leds"][0])
+
+    def test_qsf_counter_enable_async_reset_edge_and_waveforms(self) -> None:
+        """Lab counter: CENTER is enable; outputs and internal state must follow real VHDL semantics."""
+        result = self.compile({"Brojac.vhd": COUNTER, "Brojac.qsf": COUNTER_QSF}, period=10)
+        self.assertTrue(result["ok"], result)
+
+        pins = {row["port"]: row for row in result["pinMap"]}
+        self.assertEqual((pins["iCLK"]["pin"], pins["iCLK"]["endpoint"]), ("H6", "i_clk"))
+        self.assertEqual((pins["iEN"]["pin"], pins["iEN"]["endpoint"]), ("C2", "i_pb_center"))
+        self.assertEqual(pins["iEN"]["component"], "Taster CENTER")
+        self.assertEqual((pins["iRST"]["pin"], pins["iRST"]["endpoint"]), ("F1", "i_pb_rst"))
+        self.assertEqual((pins["oCNT[0]"]["pin"], pins["oCNT[0]"]["endpoint"]), ("A8", "o_led[0]"))
+        self.assertEqual((pins["oCNT[7]"]["pin"], pins["oCNT[7]"]["endpoint"]), ("D8", "o_led[7]"))
+
+        def led_word(state: dict) -> int:
+            return sum(1 << bit for bit, on in enumerate(state["board"]["leds"]) if on)
+
+        self.assertEqual(led_word(result), 0)
+        self.assertEqual(led_word(self.session.simulate(5, inputs(center=False))), 0)
+        enabled = self.session.simulate(15, inputs(center=True))
+        self.assertEqual(led_word(enabled), 15)
+        held = self.session.simulate(5, inputs(center=False))
+        self.assertEqual(led_word(held), 15)
+
+        definitions = {item["name"].lower(): item["id"] for item in result["waveSignals"]}
+        for name in ("iclk", "irst", "ien", "ocnt", "scnt"):
+            self.assertIn(name, definitions, f"waveform is missing {name}")
+
+        # Assert reset at a command boundary. Because reset is asynchronous, sCNT changes
+        # immediately, before the next rising clock edge half a period later.
+        start_fs = self.session.cycle * self.session.period_fs
+        reset = self.session.simulate(1, inputs(center=True, reset=True))
+        self.assertEqual(led_word(reset), 0)
+        reset_times = [t for t, value in reset["waveDelta"][definitions["irst"]] if value == "1"]
+        count_zero_times = [t for t, value in reset["waveDelta"][definitions["scnt"]] if value == "00000000"]
+        rising_times = [t for t, value in reset["waveDelta"][definitions["iclk"]] if value == "1"]
+        self.assertIn(start_fs, reset_times)
+        self.assertIn(start_fs, count_zero_times)
+        self.assertGreater(rising_times[0], start_fs)
+
+        self.assertEqual(led_word(self.session.simulate(1, inputs(center=False, reset=False))), 0)
+        before = self.session.cycle * self.session.period_fs
+        one = self.session.simulate(1, inputs(center=True, reset=False))
+        self.assertEqual(led_word(one), 1)
+        output_events = one["waveDelta"][definitions["ocnt"]]
+        self.assertIn([before + self.session.period_fs // 2, "00000001"], output_events)
 
     def test_restart_returns_to_time_zero(self) -> None:
         vhdl, qsf = read_demo()

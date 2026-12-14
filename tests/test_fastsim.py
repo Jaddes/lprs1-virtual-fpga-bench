@@ -23,7 +23,7 @@ import server.session as session_module  # noqa: E402
 from server import fastsim  # noqa: E402
 from server.board import BoardDecoder  # noqa: E402
 from server.session import SimulationSession  # noqa: E402
-from tests.test_backend import HEADER, inputs, read_demo  # noqa: E402
+from tests.test_backend import COUNTER, COUNTER_QSF, HEADER, inputs, read_demo  # noqa: E402
 
 NODE = shutil.which("node")
 
@@ -302,6 +302,19 @@ class FastEquivalenceTests(Equivalence, unittest.TestCase):
 
     def test_hierarchy_with_generics(self) -> None:
         self.check([{"name": "hier.vhd", "content": HIER}], seed=3, top="hier_top")
+
+    def test_qsf_counter_enable_and_reset_match_ghdl(self) -> None:
+        files = [{"name": "Brojac.vhd", "content": COUNTER}, {"name": "Brojac.qsf", "content": COUNTER_QSF}]
+        plan = [
+            (5, inputs(center=False)),
+            (15, inputs(center=True)),
+            (5, inputs(center=False)),
+            (2, inputs(center=True)),
+            (1, inputs(center=True, reset=True)),
+            (1, inputs(center=False, reset=False)),
+            (4, inputs(center=True, reset=False)),
+        ]
+        self.check(files, seed=0, steps=0, extra=plan)
 
 
 @unittest.skipUnless(NODE, "Node.js nije instaliran")
