@@ -21,7 +21,7 @@
   na dosadašnjoj (za njih bržoj) putanji.
 - Ploča: zoom ka kursoru (Ctrl + točkić), dupli klik uvećava to mesto (Shift + dupli klik
   umanjuje), meni **fokus** (displeji, matrica, MAX1000 i LED, prekidači, tasteri i semafor).
-- **Pinovi**: pin uz svaki deo — iznad prekidača i LED-ova, pored tastera i svetala semafora,
+- **Pinovi**: pin uz svaki deo, iznad prekidača i LED-ova, pored tastera i svetala semafora,
   iznad svake kolone matrice (iste linije su segmenti a…dp), plus selekcioni pinovi multipleksa.
 
 ### Kako je provereno
@@ -48,8 +48,8 @@ Commitovi: `f4264b5`, `150a718`, `34a2874`.
 
 Postojeći engine pokreće živ GHDL proces i čita VCD koji GHDL piše. Tačan je, ali spor:
 izmereno je 16 000–170 000 taktova u sekundi, a sam GHDL bez VCD-a oko 2 miliona
-(≈ 17 % realnog vremena). Laboratorijski zadaci koriste prave delitelje takta — npr.
-`automat` iz Lab 6 broji 6 000 000 taktova za jedan korak od 0,5 s — pa je na staroj
+(≈ 17 % realnog vremena). Laboratorijski zadaci koriste prave delitelje takta - npr.
+`automat` iz Lab 6 broji 6 000 000 taktova za jedan korak od 0,5 s - pa je na staroj
 simulaciji jedan korak trajao minutima i studenti su morali da skraćuju brojače.
 Zvanični MAX1000 simulator predmeta rešava to tako što simulira netlistu koju Quartus
 sintetiše. Cilj je bio isto ponašanje („radi kao prava ploča“), bez gubitka GHDL
@@ -57,7 +57,7 @@ dijagnostika i bez izmišljenih rezultata.
 
 ### Šta je promenjeno
 
-**Backend — `server/fastsim.py` (novo)**
+**Backend - `server/fastsim.py` (novo)**
 - Posle GHDL analize pokreće se `ghdl --synth --out=verilog <top>`. GHDL od VHDL-a pravi
   registre, multipleksere, sabirače, komparatore i RAM/ROM — isti nivo kao Quartus pre fitovanja.
 - Netlista se parsira, hijerarhija modula poravnava (žice portova se spajaju, pa takt
@@ -89,7 +89,7 @@ dijagnostika i bez izmišljenih rezultata.
   exceeded“), nepotrebno precrtavanje ploče, preklapanje elemenata u traci na 1280 px,
   stil radio dugmeta koji je nadjačavao `.form-grid input`.
 
-**Primeri:** `examples/blink_divider` — pravi delitelj 12 MHz → 2 Hz, bez skraćivanja.
+**Primeri:** `examples/blink_divider` - pravi delitelj 12 MHz → 2 Hz, bez skraćivanja.
 
 ### Kako je provereno
 
