@@ -1,6 +1,6 @@
 # Izmene
 
-## 2026-12-07 — Brži CPU iz Lab 8, zoom na delove ploče, pregledni pinovi
+## 2026-12-07 - Brži CPU iz Lab 8, zoom na delove ploče, pregledni pinovi
 
 ### Zašto
 
